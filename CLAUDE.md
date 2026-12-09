@@ -15,22 +15,25 @@
   5. Nhận diện đòn chiến thuật.
   6. So sánh các biến cờ.
   7. Giải thích nước đi dựa trên bằng chứng phân tích.
-- **Giai đoạn hiện tại:** Phase 0 (khởi tạo tài liệu).
+- **Giai đoạn hiện tại:** Phase 1 (làm rõ yêu cầu) — Phase 0 COMPLETED.
+- **Tài liệu chi tiết:** `docs/product-requirements.md` (nguồn chính cho yêu cầu sản phẩm).
 
 ## B. Yêu cầu sản phẩm
 **Nguyên tắc bất biến [CONFIRMED]:** LLM KHÔNG được bịa nước đi, biến cờ, đánh giá hay đòn chiến thuật. Mọi lời giải thích phải có căn cứ từ dữ liệu phân tích đã kiểm chứng.
 
+Chi tiết: `docs/product-requirements.md`. Tóm tắt:
+
 | Mục | Trạng thái | Nội dung |
 |---|---|---|
-| Chức năng dự kiến | CONFIRMED | Các mục tiêu cốt lõi ở §A |
-| Input | TBD | Dự kiến là một thế cờ; định dạng (FEN? PGN? khác) chưa xác nhận |
-| Output | TBD | Nước đi tốt nhất, biến cờ, đánh giá, đòn chiến thuật, lời giải thích; định dạng/UI chưa xác nhận |
-| Yêu cầu chức năng cốt lõi | CONFIRMED | Gồm 7 mục tiêu §A; chi tiết hóa ở Phase 1 |
+| Input | CONFIRMED | Một chuỗi FEN; mỗi lần chỉ 1 vị trí; có kiểm tra hợp lệ cơ bản |
+| Output | CONFIRMED | Văn bản: nước đi tiếp theo tốt nhất + giải thích "Tại sao nước đi này hay?" |
+| Ngoài MVP | CONFIRMED | PGN, toàn bộ ván cờ, nhiều vị trí, benchmark |
+| Stage 1 / Stage 2 | CONFIRMED | S1: chạy được FEN→nước đi→giải thích ban đầu. S2: độ chính xác, kiểm chứng, đánh giá chất lượng giải thích |
 
-**Chưa quyết định [TBD]:** loại giao diện (web/CLI/API), người dùng mục tiêu, mức độ chi tiết giải thích, ngôn ngữ giải thích, cấu hình Stockfish (depth/MultiPV), tiêu chí đo "độ chính xác", cách kiểm chứng giải thích của LLM, nhà cung cấp LLM.
+**TBD:** đối tượng người dùng (newbie/lâu năm); độ dài & mức chi tiết giải thích; format đầu ra LLM; thiết kế engine phân tích; tech stack & nhà cung cấp LLM; tiêu chí độ chính xác toàn diện; giao diện; ngôn ngữ giải thích; tham số Stockfish.
 
 ## C. Kiến trúc hệ thống
-**[PROPOSED] — chưa phải thiết kế kỹ thuật được phê duyệt.** Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED.
+**[PROPOSED] — chưa phải thiết kế kỹ thuật được phê duyệt.** Rà soát MVP (P1-A) có ở `docs/product-requirements.md` §10: M5 có thể hoãn sang Stage 2; M3/M4 cần ở mức tối thiểu — chỉ là đề xuất, chờ PO. Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED.
 
 | # | Module | Trách nhiệm | Input dự kiến | Output dự kiến | Phụ thuộc |
 |---|---|---|---|---|---|
@@ -59,11 +62,12 @@ Repo trống → không có gì được xác định. Không tự chọn công 
 
 ## E. Roadmap
 Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT STARTED / IN PROGRESS / BLOCKED / COMPLETED.
+**[PROPOSED] ánh xạ:** Product Stage 1 (hệ thống chạy được) ≈ Phase 2–6 ở mức tối thiểu; Stage 2 (độ chính xác/kiểm chứng) ≈ Phase 7 + nâng cấp Phase 5–6. Roadmap Phase 0–7 chưa điều chỉnh; chờ PO.
 
 | Phase | Mục tiêu | Công việc | Bàn giao | Phụ thuộc | Nghiệm thu | Trạng thái |
 |---|---|---|---|---|---|---|
-| 0 | Khởi tạo dự án & tài liệu | Tạo CLAUDE.md | CLAUDE.md | — | File đủ mục §A–J; PO duyệt | IN PROGRESS (chờ PO duyệt) |
-| 1 | Làm rõ yêu cầu & thiết kế kỹ thuật | Chốt input/output, chọn stack, thiết kế module & schema dữ liệu, tiêu chí chính xác | Tài liệu yêu cầu + thiết kế được duyệt; cập nhật §B/§D | P0 + quyết định PO | PO duyệt thiết kế; TBD §D được giải quyết | NOT STARTED |
+| 0 | Khởi tạo dự án & tài liệu | Tạo CLAUDE.md | CLAUDE.md | — | File đủ mục §A–J; PO duyệt | COMPLETED (PO chuyển sang P1-A) |
+| 1 | Làm rõ yêu cầu & thiết kế kỹ thuật | Chốt input/output, chọn stack, thiết kế module & schema dữ liệu, tiêu chí chính xác | Tài liệu yêu cầu + thiết kế được duyệt; cập nhật §B/§D | P0 + quyết định PO | PO duyệt thiết kế; TBD §D được giải quyết | IN PROGRESS (P1-A xong: product requirements) |
 | 2 | Tích hợp Stockfish, chuẩn hóa output | Chạy Stockfish, thu best move/MultiPV/PV/eval, định nghĩa schema chuẩn | Module 1 + schema + test | P1 | Output đúng schema trên bộ thế cờ mẫu; test qua | NOT STARTED |
 | 3 | Position Reconstructor | Dựng lại vị trí theo từng nước của PV | Module 2 + test | P2 | Vị trí tái dựng khớp tham chiếu độc lập (bộ test) | NOT STARTED |
 | 4 | Position Delta Analyzer | Xác định & tính thay đổi đặc điểm thế cờ | Module 3 + danh sách đặc điểm + test | P3, đặc điểm được chốt ở P1 | Delta đúng trên bộ test đã gán nhãn | NOT STARTED |
@@ -76,23 +80,30 @@ Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT S
 |---|---|---|---|---|---|
 | D-001 | 2026-12-09 | Dùng CLAUDE.md ở thư mục gốc làm bộ nhớ dự án; nhiệm vụ P0 chỉ tạo tài liệu | Chỉ thị PO (brief P0) | — | Mọi Agent đọc/cập nhật file này |
 | D-002 | 2026-12-09 | Nguyên tắc: LLM không bịa; giải thích phải dựa trên bằng chứng đã kiểm chứng | Chỉ thị PO | — | Ràng buộc thiết kế Module 6 |
+| D-003 | 2026-12-09 | Input là một chuỗi FEN | PO (P1-A) | — | Định dạng đầu vào MVP |
+| D-004 | 2026-12-09 | Mỗi lần chỉ phân tích 1 vị trí; ngoài MVP: PGN/toàn ván | PO | — | Giới hạn phạm vi MVP |
+| D-005 | 2026-12-09 | Hệ thống đề xuất nước đi tiếp theo tốt nhất | PO | — | Chức năng chính |
+| D-006 | 2026-12-09 | Kết quả trả về dạng văn bản | PO | — | Đầu ra MVP |
+| D-007 | 2026-12-09 | Giải thích tập trung trả lời "Tại sao nước đi được đề xuất lại hay?" | PO | — | Trọng tâm Module 6 |
+| D-008 | 2026-12-09 | Stage 1: chạy được FEN→giải thích ban đầu; Stage 2: độ chính xác, kiểm chứng, đánh giá chất lượng; kiểm tra hợp lệ cơ bản luôn phải có | PO | — | Ưu tiên giai đoạn |
 
 Lưu ý: kiến trúc 6 module là **đề xuất**, chưa có quyết định phê duyệt → chưa ghi vào log như quyết định đã duyệt.
 
 ## G. Development Journal
 | Ngày | Công việc | Thay đổi / file | Kiểm thử | Kết quả | Tồn đọng |
 |---|---|---|---|---|---|
-| 2026-12-09 | P0: kiểm tra repo, tạo CLAUDE.md | Thêm `CLAUDE.md` (repo trước đó trống, chưa có commit) | N/A (chỉ tài liệu) | Hoàn tất bản nháp, chờ PO duyệt | Xem §H |
+| 2026-12-09 | P0: kiểm tra repo, tạo CLAUDE.md | Thêm `CLAUDE.md` (repo trống trước đó) | N/A (tài liệu) | Hoàn tất | — |
+| 2026-12-09 | P1-A: product requirements | Thêm `docs/product-requirements.md`; cập nhật `CLAUDE.md` (§A,B,C,E,F,G,H); rà soát kiến trúc (chỉ đề xuất) | N/A (tài liệu; không đổi source code) | Hoàn tất, chờ PO duyệt | Các mục TBD ở §B |
 
 ## H. Current Project State
-- **Giai đoạn:** Phase 0 — IN PROGRESS (chờ PO duyệt).
-- **Milestone hiện tại:** M0 — CLAUDE.md khởi tạo.
-- **Đã hoàn thành:** Kiểm tra repo (trống: không code, không tài liệu, không file hướng dẫn Agent); tạo CLAUDE.md.
+- **Giai đoạn:** Phase 1 — IN PROGRESS (làm rõ yêu cầu & thiết kế kỹ thuật). Phase 0 COMPLETED.
+- **Milestone hiện tại:** M1 — Product Requirements (P1-A xong, chờ PO duyệt); tiếp theo: thiết kế kỹ thuật.
+- **Đã hoàn thành:** CLAUDE.md; `docs/product-requirements.md` (quyết định D-003…D-008); rà soát kiến trúc MVP (đề xuất).
 - **Đang thực hiện:** Không có.
-- **Bị chặn:** Phase 1 chờ quyết định PO (xem dưới).
-- **Rủi ro đã biết:** (1) Chưa có công nghệ/stack nào → mọi thiết kế kỹ thuật chưa thể bắt đầu; (2) Chưa có tiêu chí "chính xác" để nghiệm thu; (3) Kiến trúc mới ở mức đề xuất; (4) Rủi ro LLM bịa nội dung — cần cơ chế kiểm chứng.
-- **Cần PO quyết định:** ngôn ngữ/framework; cách tích hợp Stockfish (binary/thư viện/dịch vụ); định dạng input (FEN/PGN) và output; loại giao diện; nhà cung cấp LLM; database (có cần không); hạ tầng/triển khai; tiêu chí đo độ chính xác; phê duyệt/chỉnh sửa kiến trúc 6 module.
-- **Việc tiếp theo đề xuất (cần PO duyệt trước khi làm):** Bắt đầu Phase 1 — thu thập quyết định PO ở trên, rồi viết tài liệu yêu cầu & thiết kế kỹ thuật (tách file riêng, ví dụ `docs/`).
+- **Bị chặn:** Thiết kế kỹ thuật chờ quyết định PO về tech stack, thiết kế engine phân tích, nhà cung cấp LLM.
+- **Rủi ro đã biết:** (1) Chưa có tech stack; (2) Chưa có tiêu chí độ chính xác (Stage 2); (3) Kiến trúc mới ở mức đề xuất; (4) LLM có thể bịa nội dung — cần cơ chế kiểm chứng; (5) Chưa rõ đối tượng người dùng/format giải thích → khó chốt prompt/đầu ra.
+- **Cần PO quyết định:** xem TBD ở §B; thêm: phê duyệt/chỉnh sửa kiến trúc 6 module theo đề xuất MVP; ánh xạ Stage↔Phase.
+- **Việc tiếp theo đề xuất (cần PO duyệt):** P1-B — thiết kế kỹ thuật: chốt tech stack/LLM, schema dữ liệu bằng chứng, xác định mức tối thiểu M3/M4 cho MVP. Chưa có code nào trong repo.
 
 ## I. Agent Operating Instructions
 1. Đọc CLAUDE.md trước khi làm việc.
