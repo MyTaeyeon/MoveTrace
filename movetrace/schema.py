@@ -6,6 +6,11 @@ không chứa kết luận.
 Trạng thái hiện tại (Phase 3): có `deltas` (delta của nước đầu tiên trong best line PV #1).
 Tactics và claims của LLM chưa có.
 
+Validation `deltas` (khi không rỗng): step_ref phải là nước đầu của best line; khớp step; rồi toàn bộ
+danh sách được so với delta tái dựng từ `input.fen` + nước đó bằng `analyze_move_delta` (thiếu/thừa/sai
+trường đều bị từ chối) và `fen_after` của step phải khớp. `deltas` rỗng = chưa tính, vẫn hợp lệ.
+Giới hạn: không kiểm `input.fen` so với `fen_original`; không kiểm các trường Evaluation/Candidate.
+
 Phiên bản schema được hỗ trợ: "0.1-proposed" (Phase 2, không có deltas) và "0.2-proposed"
 (Phase 3). Tương thích MỘT CHIỀU: schema mới đọc được package cũ; consumer dùng schema cũ
 (`extra="forbid"`, không có `deltas`) sẽ từ chối package 0.2.
@@ -250,6 +255,45 @@ def _check_delta_matches_step(d: "DeltaBase", step: Step) -> None:
         need(step.captured == "pawn", "quân bị bắt")
 
 
+def _check_deltas_match_reconstruction(fen: str, step: Step, deltas: list) -> None:
+    """Tái dựng delta kỳ vọng từ FEN gốc + nước đầu của best line bằng chính `analyze_move_delta`
+    (không có bộ luật cờ thứ hai) rồi so TOÀN BỘ với `deltas`: thiếu / thừa / sai nội dung đều bị từ chối.
+
+    Chỉ chạy khi package có `deltas` (danh sách rỗng = chưa tính delta, vẫn hợp lệ).
+    Import cục bộ để tránh vòng lặp import (delta.py import schema.py).
+    """
+    import chess
+
+    from .delta import DeltaAnalysisError, analyze_move_delta
+
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        raise ValueError(f"input.fen không parse được, không thể đối chiếu delta: {exc}") from exc
+    try:
+        move = chess.Move.from_uci(step.move.uci)
+        expected_events = analyze_move_delta(board, move, step.id)
+    except (ValueError, DeltaAnalysisError) as exc:
+        raise ValueError(f"nước {step.move.uci} không hợp lệ trên input.fen; không thể đối chiếu delta: {exc}") from exc
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.fen() != step.fen_after:
+        raise ValueError(f"step {step.id}: fen_after không khớp position tái dựng từ input.fen và nước {step.move.uci}")
+
+    expected = {e.id: e.model_dump() for e in expected_events}
+    actual = {d.id: d.model_dump() for d in deltas}  # id đã được kiểm duy nhất
+    missing, extra = sorted(expected.keys() - actual.keys()), sorted(actual.keys() - expected.keys())
+    if missing:
+        raise ValueError(f"thiếu delta event so với tái dựng từ FEN gốc và nước đầu tiên: {missing}")
+    if extra:
+        raise ValueError(f"thừa delta event không có trong tái dựng từ FEN gốc và nước đầu tiên: {extra}")
+    for eid, exp in expected.items():
+        act = actual[eid]
+        diffs = [f"{k}: có {act.get(k)!r}, kỳ vọng {exp.get(k)!r}" for k in exp if act.get(k) != exp[k]]
+        if diffs:
+            raise ValueError(f"delta {eid} không khớp tái dựng: " + "; ".join(diffs))
+
+
 class EvidencePackage(_Model):
     schema_version: Literal["0.1-proposed", "0.2-proposed"] = SCHEMA_VERSION
     meta: Meta
@@ -304,6 +348,8 @@ class EvidencePackage(_Model):
                 missing = [r for r in d.derived_from if r not in id_set]
                 if missing:
                     raise ValueError(f"delta {d.id}: derived_from trỏ tới id không tồn tại: {missing}")
+        if self.deltas:
+            _check_deltas_match_reconstruction(self.input.fen, first_step, self.deltas)
         return self
 
     @property
