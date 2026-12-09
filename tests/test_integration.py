@@ -80,3 +80,19 @@ def test_features_do_not_change_best_move_or_evidence_real_engine():
         assert out.evidence_package == plain  # best move, PV, evaluation, delta Phase 3 giữ nguyên
         assert out.feature_report.move_uci == plain.best_move.uci
         assert MoveTraceOutput.from_json(out.to_json()) == out
+
+
+def test_explain_real_engine_consistent_with_phase4_and_baseline_best_move():
+    from movetrace.app import analyze_with_features, explain
+    from movetrace.explain_schema import ExplainOutput
+    from movetrace.narrator import check_narration
+
+    for fen in (START_FEN, MATE_IN_1_FEN, "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "8/P7/8/8/8/8/k6K/8 w - - 0 1",
+                "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"):
+        base = analyze_with_features(fen, EngineConfig(depth=10))
+        out = explain(fen, EngineConfig(depth=10))
+        assert out.evidence_package == base.evidence_package and out.feature_report == base.feature_report
+        b = out.explain_bundle
+        assert b.candidates[0].move_uci == base.evidence_package.best_move.uci
+        assert check_narration(b, b.explanations) == [] and all(v.status == "valid" for v in b.validations)
+        assert ExplainOutput.from_json(out.to_json()) == out

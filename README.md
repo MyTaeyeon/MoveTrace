@@ -27,6 +27,8 @@ movetrace "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
 movetrace "<FEN>" --json                 # Evidence Package dạng JSON
 movetrace "<FEN>" --features             # thêm số liệu feature trước/sau nước đầu best line (Phase 4)
 movetrace "<FEN>" --features --json      # {"evidence_package": ..., "feature_report": ...}
+movetrace "<FEN>" --explain              # thêm giải thích tiếng Việt từ Claim đã kiểm chứng (Phase 5)
+movetrace "<FEN>" --explain --json       # {"output_version","evidence_package","feature_report","explain_bundle"}
 movetrace "<FEN>" --depth 20 --multipv 3 --timeout 120 --engine /path/to/stockfish
 ```
 Mặc định: depth 16, MultiPV 1, Threads 1, Hash 64 MB, timeout 60s. Lỗi (FEN sai, thế cờ không hợp lệ/đã kết thúc, engine lỗi/timeout) in ra stderr, mã thoát 1.
@@ -67,6 +69,29 @@ Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: 
 
 **Tương thích:** `EvidencePackage` **không đổi** (vẫn `0.2-proposed`, Phase 3 validation giữ nguyên); không có `--features` thì output text/JSON giống hệt Phase 3 (đã so byte với baseline `4df9d63`). Feature là output mode mới tùy chọn (`--features`), version riêng `0.1-proposed`; chưa được đưa vào Evidence Package.
 
+## Evidence-based Explanation (Phase 5)
+**Mục tiêu:** giải thích nước đầu của best line (PV #1) bằng tiếng Việt, chỉ từ dữ kiện có nguồn. Không có LLM (template deterministic), không interpretation/nhân quả/motif, không MultiPV. `EvidencePackage` (0.2-proposed) và `FeatureReport` (0.1-proposed) **không đổi**.
+
+**Mô hình** `Candidate → Evidence → Claim → Explanation` (`explain_schema.py`):
+- `CandidateEntry`: `candidate_id` (= id candidate trong package, vd `L1`), `step_ref`, `move_uci`, `position_before/after` (`position_ref` = `<step_ref>.before|after` + FEN).
+- `EvidenceItem`: `candidate_id`, `evidence_type`, `category` (`fact` | `engine_evaluation` | `limitation`), `source` (`rules` | `engine` | `contract`), `confidence`, `source_ref`, `temporal` (định danh + `applies_to`), `payload` = **bản ghi nguồn nguyên văn** (Step, delta Phase 3, feature delta Phase 4, `Evaluation`, hằng số hợp đồng).
+- `Claim`: chỉ `claim_id`, `candidate_id`, `claim_type`, `temporal` (định danh + `describes`), `evidence_refs`. Không chứa dữ kiện.
+- `Explanation`: các `segment` (`kind`, `text`, `claim_ids`). `ExplainBundle` = `candidates`, `evidence`, `claims`, `validations`, `explanations` (danh sách, sẵn sàng nhiều candidate).
+
+**Temporal context:** mọi Evidence/Claim mang `step_ref`, `move_uci`, `position_before_ref`, `position_after_ref` và phải bằng của candidate. `applies_to`/`describes` ∈ `move` | `position_before` | `transition` | `scope`: engine eval/depth mô tả **position trước nước đi**; delta Phase 3 chuyển động/bắt quân = `move`; material/state và feature delta = `transition`.
+
+**`validate_bundle(bundle, package, sources)`** (`claim_validator.py`) — bất biến chung, không có quy tắc theo loại Claim:
+- Cấu trúc (ném `BundleValidationError`): ID duy nhất; `(candidate_id, source_ref)` duy nhất; candidate khớp package (step đầu, move, FEN trước/sau, nước tái hiện đúng position sau); mỗi Evidence bằng đúng bản ghi nguồn trong danh mục (`explain_sources.build_source_index`: payload nguyên văn + nhãn); FeatureReport/delta chỉ vào danh mục nếu đúng step và hai position; segment chỉ trỏ Claim tồn tại, `valid`, cùng candidate, `kind` = category.
+- Từng Claim (`rejected` + lý do, không vào Explanation): candidate/temporal khớp; evidence_refs tồn tại và cùng candidate; `describes` = `applies_to`; cùng category; `claim_type` = `evidence_type` của evidence chính; không trùng.
+
+**Claim Builder** (`claims.py`) chọn nội dung theo thứ tự cố định chỉ để TRÌNH BÀY (không phản ánh mức độ quan trọng): nước đi → bắt quân/phong cấp/nhập thành/en passant → material → chiếu → mobility → cấu trúc tốt → số ô tấn công/bảo vệ, hoạt động quân vừa đi, ô thoát của vua → engine (eval, depth) → câu giới hạn của hợp đồng. Chỉ tạo Evidence/Claim khi nguồn có (feature không đổi thì không có).
+
+**Narrator** (`narrator.py`): template tiếng Việt, chỉ dùng Claim `valid` và đọc dữ kiện từ Evidence được trích. Evaluation giữ `cp`/`mate` và POV (cp: theo `white_value`, "góc nhìn Trắng"; mate: bên đi chiếu hết / bị chiếu hết, không đổi sang cp). Mobility giữ `basis` trước/sau. Giao diện `Narrator` (protocol) để thay bằng LLM sau (chưa tích hợp; cần PO chọn provider). `check_narration` kiểm văn bản thực tế: số, ô, SAN chỉ được lấy từ Evidence mà segment trích dẫn; cấm từ khoá motif/nhân quả/đánh giá; `explain()` ném `NarrationError` nếu vi phạm.
+
+**CLI:** không có `--explain` → output giữ nguyên byte như Phase 3/4 (`--features` cũng vậy). `--explain` (ngầm bật feature): text = output cũ (+ khối feature nếu có `--features`) + khối "Giải thích"; `--explain --json` = `{"output_version":"0.2-proposed","evidence_package","feature_report","explain_bundle"}` và `explain_bundle` được validate lại khi đọc JSON. Envelope `--features --json` giữ `output_version` `0.1-proposed`.
+
+**Giới hạn:** chỉ candidate PV #1, step đầu (Evidence cho candidate khác cần truyền delta/FeatureReport riêng — chưa dùng thật); payload nguyên văn nên bundle ~15–35 KB; một số số liệu có thể giống nhau ở hai phía (vd. `33→33` ô bị tấn công khi tập ô đổi nhưng số lượng không đổi); không giải thích "vì sao engine chọn nước này" (câu giới hạn nói rõ).
+
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
@@ -74,4 +99,4 @@ pytest -m integration     # integration test, cần Stockfish thật
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.

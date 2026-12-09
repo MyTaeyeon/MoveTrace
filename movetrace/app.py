@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from .claim_validator import validate_bundle
+from .claims import build_evidence_and_claims
 from .engine import EngineConfig, StockfishAdapter
 from .evidence import build_evidence
+from .explain_schema import ExplainOutput
+from .explain_sources import sources_for_best_line
 from .feature_schema import FeatureReport, MoveTraceOutput
+from .narrator import NarrationError, TemplateNarrator, check_narration
 from .features import build_feature_report
 from .schema import EvidencePackage
 from .validator import validate_fen
@@ -29,6 +34,26 @@ def analyze_with_features(
     first = pkg.best_line.steps[0]
     report = build_feature_report(pkg.input.fen, pkg.best_move.uci, first.id)
     return MoveTraceOutput(evidence_package=pkg, feature_report=report)
+
+
+def explain(
+    fen: str, config: EngineConfig | None = None, adapter: StockfishAdapter | None = None
+) -> ExplainOutput:
+    """Phase 5: analyze + feature (không đổi) -> Evidence/Claim -> validate -> narrate (template tiếng Việt).
+
+    Chỉ candidate PV #1 và nước đầu của nó. Claim bị từ chối không vào Explanation.
+    """
+    base = analyze_with_features(fen, config, adapter)
+    pkg, report = base.evidence_package, base.feature_report
+    sources = sources_for_best_line(pkg, report)
+    bundle = build_evidence_and_claims(pkg, sources)
+    results = validate_bundle(bundle, pkg, sources)
+    explanations = TemplateNarrator().narrate(bundle, results)
+    problems = check_narration(bundle, explanations)
+    if problems:
+        raise NarrationError("Giải thích chứa nội dung không được Claim hỗ trợ: " + "; ".join(problems))
+    bundle = bundle.model_copy(update={"validations": results, "explanations": explanations})
+    return ExplainOutput(evidence_package=pkg, feature_report=report, explain_bundle=bundle)
 
 
 def format_features_text(rep: FeatureReport) -> str:
