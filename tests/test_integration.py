@@ -49,3 +49,22 @@ def test_no_leaked_process():
     analyze(START_FEN, EngineConfig(depth=6))
     out = subprocess.run(["pgrep", "-x", "stockfish"], capture_output=True, text=True).stdout
     assert out.strip() == ""
+
+
+def test_delta_with_real_engine_first_move_only():
+    pkg = analyze(START_FEN, EngineConfig(depth=10))
+    assert len(pkg.best_line.steps) > 1  # PV nhiều nước, nhưng delta chỉ cho nước đầu
+    assert {d.step_ref for d in pkg.deltas} == {"L1.S1"}
+    board = chess.Board(START_FEN)
+    first = chess.Move.from_uci(pkg.best_move.uci)
+    after = board.copy(); after.push(first)
+    mv = next(d for d in pkg.deltas if d.event_type in ("piece_move", "castling", "promotion"))
+    assert mv.uci == first.uci()
+    assert EvidencePackage.from_json(pkg.to_json()) == pkg
+
+
+def test_delta_mate_in_one_real_engine():
+    pkg = analyze(MATE_IN_1_FEN, EngineConfig(depth=10))
+    by = {d.event_type: d for d in pkg.deltas}
+    assert by["piece_move"].piece == "queen" and by["capture"].captured_piece == "pawn"
+    assert by["material_change"].derived_from == [by["capture"].id]

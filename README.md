@@ -1,7 +1,7 @@
 # MoveTrace
 
 Nhập một chuỗi FEN → Stockfish tìm nước tốt nhất → xuất kết quả dạng văn bản hoặc **Evidence Package** (JSON có cấu trúc).
-Phase 2: chưa có LLM/giải thích; xem `docs/technical-design.md` (thiết kế) và `CLAUDE.md` (trạng thái dự án).
+Hiện có: Stockfish → best move/PV/eval + **delta evidence** của nước đầu PV #1. Chưa có LLM/giải thích; xem `docs/technical-design.md` (thiết kế) và `CLAUDE.md` (trạng thái dự án).
 
 ## Cài đặt
 Yêu cầu: Python 3.12+ và một binary Stockfish.
@@ -29,6 +29,19 @@ movetrace "<FEN>" --depth 20 --multipv 3 --timeout 120 --engine /path/to/stockfi
 ```
 Mặc định: depth 16, MultiPV 1, Threads 1, Hash 64 MB, timeout 60s. Lỗi (FEN sai, thế cờ không hợp lệ/đã kết thúc, engine lỗi/timeout) in ra stderr, mã thoát 1.
 
+## Delta evidence (Phase 3)
+`movetrace "<FEN>" --json` có thêm mảng `deltas`: các sự kiện kiểm chứng được giữa position trước/sau **nước đầu tiên của PV #1** (không phân tích các nước sau hay PV khác). Mọi event có `source:"rules"`, `confidence:"exact"`, `step_ref` (vd `L1.S1`) và `id` dạng `L1.S1.<loại>`.
+
+| `event_type` | Ý nghĩa |
+|---|---|
+| `piece_move` / `promotion` / `castling` | Đúng **một** event chuyển động mỗi nước (nhập thành là một event cho cả vua và xe; phong cấp không kèm `piece_move`) |
+| `capture` / `en_passant` | Tối đa một event bắt quân; en passant có `captured_square` khác ô đến |
+| `material_change` | Số quân đổi theo màu/loại; là bản **tổng hợp** của capture/en_passant/promotion (xem `derived_from`) |
+| `state_change` | Mỗi trường đổi: `side_to_move`, `castling_rights`, `en_passant_square`, `halfmove_clock`, `fullmove_number` (trường không đổi thì không có event) |
+
+Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: `movetrace "<FEN>" --json | python3 -c "import json,sys; [print(d['id'], d['event_type']) for d in json.load(sys.stdin)['deltas']]"`.
+Tương thích: `schema_version` = `0.2-proposed`; `deltas` mặc định rỗng nên JSON Phase 2 (`0.1`) vẫn đọc được; `all_evidence()` giữ nguyên, `all_records()` gồm cả delta.
+
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
@@ -36,4 +49,4 @@ pytest -m integration     # integration test, cần Stockfish thật
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.

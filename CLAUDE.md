@@ -15,7 +15,7 @@
   5. Nhận diện đòn chiến thuật.
   6. So sánh các biến cờ.
   7. Giải thích nước đi dựa trên bằng chứng phân tích.
-- **Giai đoạn hiện tại:** Phase 2 (Stockfish adapter & Evidence schema) — Phase 0, 1 đã xong (PO duyệt P1-A/P1-B).
+- **Giai đoạn hiện tại:** Phase 3 (Position Delta Analyzer) — IN PROGRESS, chờ PO nghiệm thu. Phase 2 code đã xong, chờ PO nghiệm thu; Phase 0, 1 COMPLETED.
 - **Tài liệu chi tiết:** `docs/product-requirements.md` (yêu cầu sản phẩm); `docs/technical-design.md` (thiết kế kỹ thuật P1-B, PO đã duyệt kèm điều chỉnh trong brief Phase 2; mục nào chưa được nhắc đến vẫn `[PROPOSED]`). `README.md`: cài đặt/chạy.
 
 ## B. Yêu cầu sản phẩm
@@ -33,7 +33,7 @@ Chi tiết: `docs/product-requirements.md`. Tóm tắt:
 **TBD:** đối tượng người dùng (newbie/lâu năm); độ dài & mức chi tiết giải thích; format đầu ra LLM; thiết kế engine phân tích; tech stack & nhà cung cấp LLM; tiêu chí độ chính xác toàn diện; giao diện; ngôn ngữ giải thích; tham số Stockfish.
 
 ## C. Kiến trúc hệ thống
-**[CONFIRMED] luồng Input Validator → Engine Adapter → Evidence Builder → Explanation Service (PO duyệt, Phase 2).** Rà soát MVP (P1-A) có ở `docs/product-requirements.md` §10: M5 có thể hoãn sang Stage 2; M3/M4 cần ở mức tối thiểu — chỉ là đề xuất, chờ PO. Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED. Đã duyệt: gộp M2+M3+M4 thành Evidence Builder, hoãn M5 (`docs/technical-design.md` §11). Thực tế Phase 2: Validator, Engine Adapter, Evidence Builder (chỉ phần tái dựng PV) đã code; delta/tactics/Explanation/M5: NOT STARTED.
+**[CONFIRMED] luồng Input Validator → Engine Adapter → Evidence Builder → Explanation Service (PO duyệt, Phase 2).** Rà soát MVP (P1-A) có ở `docs/product-requirements.md` §10: M5 có thể hoãn sang Stage 2; M3/M4 cần ở mức tối thiểu — chỉ là đề xuất, chờ PO. Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED. Đã duyệt: gộp M2+M3+M4 thành Evidence Builder, hoãn M5 (`docs/technical-design.md` §11). Thực tế: Validator, Engine Adapter, Evidence Builder (tái dựng PV) đã code (Phase 2); Position Delta Analyzer (`movetrace/delta.py`, chỉ nước đầu PV #1) đã code (Phase 3, chờ nghiệm thu); Tactical Detector/Explanation/M5: NOT STARTED.
 
 | # | Module | Trách nhiệm | Input dự kiến | Output dự kiến | Phụ thuộc |
 |---|---|---|---|---|---|
@@ -69,8 +69,8 @@ Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT S
 | 0 | Khởi tạo dự án & tài liệu | Tạo CLAUDE.md | CLAUDE.md | — | File đủ mục §A–J; PO duyệt | COMPLETED (PO chuyển sang P1-A) |
 | 1 | Làm rõ yêu cầu & thiết kế kỹ thuật | Chốt input/output, chọn stack, thiết kế module & schema dữ liệu, tiêu chí chính xác | Tài liệu yêu cầu + thiết kế được duyệt; cập nhật §B/§D | P0 + quyết định PO | PO duyệt thiết kế; TBD §D được giải quyết | COMPLETED (PO duyệt P1-A, P1-B ở brief Phase 2) |
 | 2 | Tích hợp Stockfish, chuẩn hóa output | Chạy Stockfish, thu best move/MultiPV/PV/eval, định nghĩa schema chuẩn | Module 1 + schema + test | P1 | Output đúng schema trên bộ thế cờ mẫu; test qua | IN PROGRESS — code + 37 unit + 4 integration test đạt, chờ PO nghiệm thu (xem §H) |
-| 3 | Position Reconstructor | Dựng lại vị trí theo từng nước của PV | Module 2 + test | P2 | Vị trí tái dựng khớp tham chiếu độc lập (bộ test) | NOT STARTED |
-| 4 | Position Delta Analyzer | Xác định & tính thay đổi đặc điểm thế cờ | Module 3 + danh sách đặc điểm + test | P3, đặc điểm được chốt ở P1 | Delta đúng trên bộ test đã gán nhãn | NOT STARTED |
+| 3 | Position Delta Analyzer (theo brief PO Phase 3; phần tái dựng PV đã làm ở Phase 2) | Delta trước/sau nước đầu PV #1: chuyển động, bắt quân, promotion, nhập thành, en passant, material, trạng thái position | `movetrace/delta.py` + schema `deltas` + test | P2 | Event khớp position thực tế; test đạt; không có kết luận chiến thuật | IN PROGRESS — code + 39 unit + 2 integration test mới đạt, chờ PO nghiệm thu |
+| 4 | Delta mở rộng (đặc điểm thế cờ: trung tâm, an toàn vua…) / mở rộng sang các nước PV | Chưa xác định; Phase 3 đã chốt phạm vi chỉ nước đầu PV #1 | — | P3 | PO xác định | NOT STARTED (chờ PO định phạm vi) |
 | 5 | Tactical Detector & Variation Analyzer | Phát hiện đòn chiến thuật; so sánh biến | Module 4, 5 + test | P3 (P4 nếu cần) | Độ chính xác đạt ngưỡng PO định (TBD) | NOT STARTED |
 | 6 | Evidence-based Explanation | Prompt/LLM chỉ dùng bằng chứng; kiểm chứng chống bịa | Module 6 + cơ chế kiểm chứng + test | P2–P5, chọn LLM | Không có nước/biến/eval/đòn không có trong dữ liệu | NOT STARTED |
 | 7 | Tích hợp, QA, đánh giá độ chính xác | Tích hợp end-to-end, QA, đo độ chính xác | Báo cáo QA + hệ thống tích hợp | P2–P6 | Đạt tiêu chí chính xác do PO chốt (TBD) | NOT STARTED |
@@ -95,6 +95,14 @@ Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT S
 | D-014 | 2026-12-09 | *[Mặc định Dev]* Timeout cứng bằng watchdog đóng engine (python-chess không áp timeout cho `analyse`, đã kiểm thực nghiệm); timeout là lỗi, không trả kết quả dở dang | Dev | `Limit(time=…)` | Rõ ràng, không rò process |
 | D-015 | 2026-12-09 | *[Mặc định Dev]* Dùng gói PyPI `chess` (`python-chess` chỉ là gói chuyển tiếp 1.999), ghim `<2` vì 2.0.0 chưa kiểm | Dev | `chess` 2.0.0 | Tránh vỡ API |
 | D-016 | 2026-12-09 | *[Mặc định Dev]* Schema `0.1-proposed`: input/meta/candidates/steps (dữ kiện luật cờ: bắt quân, chiếu, chiếu hết)/limitations; chưa có delta/tactics/claims | Dev, theo brief | — | Mở rộng bằng trường mới |
+| D-017 | 2026-12-09 | Phase 3 chỉ phân tích nước đầu tiên của PV #1 (không các nước sau, không PV #2+, không sinh biến mới) | PO (brief Phase 3) | — | Product scope; muốn đổi phải báo PO |
+| D-018 | 2026-12-09 | Evidence Package lưu các evidence record chi tiết theo từng sự kiện (một nước có thể nhiều record), không chỉ bản tổng hợp; không trùng record cho cùng một thay đổi | PO | — | Thiết kế `deltas` |
+| D-019 | 2026-12-09 | *[Mặc định Dev]* Mỗi nước: đúng 1 event chuyển động (`piece_move`\|`promotion`\|`castling`) + tối đa 1 event bắt quân (`capture`\|`en_passant`). Nhập thành là 1 event cho vua+xe; phong cấp không kèm `piece_move`; en passant = `piece_move` của tốt + `en_passant` (không có thêm `capture`); bắt-phong cấp = `promotion` + `capture` | Dev: tránh trùng record, mỗi sự kiện đúng một nơi | `capture` kèm cờ `is_en_passant`; `piece_move` cho cả nhập thành/phong cấp | Người dùng JSON phải kiểm cả 2 loại bắt quân |
+| D-020 | 2026-12-09 | *[Mặc định Dev]* `material_change` chỉ liệt kê loại quân có đổi, kèm `derived_from` (id capture/en_passant/promotion) và tổng quân trước/sau mỗi màu → rõ đây là dữ liệu tổng hợp, không phải sự kiện độc lập | Dev, theo yêu cầu 4.6 | Bỏ material, chỉ để capture/promotion | Không đếm bắt quân hai lần |
+| D-021 | 2026-12-09 | *[Mặc định Dev]* `state_change`: mỗi trường đổi một record; trường không đổi không có record. Ô en passant theo ngữ nghĩa FEN của python-chess (chỉ khi có bắt tốt hợp lệ) để khớp `fen_after` | Dev | Dùng `board.ep_square` thô | `side_to_move` luôn có record |
+| D-022 | 2026-12-09 | *[Mặc định Dev]* ID delta = `<step_id>.<loại>` (vd `L1.S1.capture`, `L1.S1.state.halfmove_clock`); source=`rules`, confidence=`exact` được ép bằng kiểu Literal | Dev | ID số thứ tự | ID ổn định, đọc được |
+| D-023 | 2026-12-09 | *[Mặc định Dev]* Tương thích: `schema_version` 0.1→`0.2-proposed`; `deltas` mặc định rỗng (JSON 0.1 vẫn load); `all_evidence()` giữ nguyên hành vi Phase 2, thêm `all_records()` (gồm delta) để kiểm id duy nhất; schema kiểm `step_ref`/`derived_from` tồn tại | Dev | Đổi nghĩa `all_evidence()` (làm vỡ test Phase 2) | Không phá Phase 2 |
+| D-024 | 2026-12-09 | *[Mặc định Dev]* Delta Analyzer xác minh nước hợp lệ và đối chiếu quân tại ô đến/ô bị bắt với position sau; lỗi → `DeltaAnalysisError`, không tạo delta giả. CLI text giữ nguyên như Phase 2 (delta chỉ trong JSON) | Dev | — | Fail rõ ràng |
 
 ## G. Development Journal
 | Ngày | Công việc | Thay đổi / file | Kiểm thử | Kết quả | Tồn đọng |
@@ -103,15 +111,16 @@ Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT S
 | 2026-12-09 | P1-A: product requirements | Thêm `docs/product-requirements.md`; cập nhật `CLAUDE.md` (§A,B,C,E,F,G,H); rà soát kiến trúc (chỉ đề xuất) | N/A (tài liệu; không đổi source code) | Hoàn tất, chờ PO duyệt | Các mục TBD ở §B |
 | 2026-12-09 | P1-B: technical discovery & architecture proposal | Thêm `docs/technical-design.md` (18 mục: stack, Stockfish/UCI, schema bằng chứng, delta, tactics, kiến trúc, test, chi phí, câu hỏi PO); cập nhật `CLAUDE.md` (§A,C,D,E,G,H) | N/A (tài liệu; không code, không cài dependency, không chạy Stockfish/LLM) | Hoàn tất, chờ PO duyệt | Q-01…Q-16; giá LLM, version python-chess, GPL chưa xác minh |
 | 2026-12-09 | Phase 2: Stockfish adapter & Evidence schema | Thêm `pyproject.toml`, `README.md`, `.gitignore`, `movetrace/{errors,validator,engine,schema,evidence,app,cli}.py`, `tests/*`; cập nhật CLAUDE.md | `pytest`: 37 passed (không cần Stockfish); `pytest -m integration`: 4 passed với Stockfish 16 thật (best move hợp lệ, PV tái dựng, mate-in-1, MultiPV=3, không rò process); CLI chạy thật; timeout thật (depth 60, 2s) báo lỗi, không rò process; cài sạch trong venv mới theo README OK | Code đạt tiêu chí kỹ thuật, chờ PO nghiệm thu | Chưa thử Stockfish 19; chưa có delta/tactics/LLM |
+| 2026-12-09 | Phase 3: Position Delta Analyzer | Thêm `movetrace/delta.py`, `tests/test_delta.py`, `tests/test_delta_pipeline.py`; sửa `movetrace/schema.py` (delta events, `deltas`, `all_records`, version 0.2), `movetrace/evidence.py` (gọi delta cho nước đầu PV #1, cập nhật `limitations`), `tests/test_integration.py` (+2), `README.md`, `CLAUDE.md` | `pytest`: 76 passed (37 test Phase 2 chạy lại không sửa + 39 mới); `pytest -m integration`: 6 passed (4 Phase 2 + 2 mới, Stockfish 16 thật); CLI thật in `deltas` đúng cho Qxf7# | Code + test + README xong, chờ PO nghiệm thu | Chưa có delta đặc điểm thế cờ/Tactical Detector; chỉ nước đầu PV #1 theo PO |
 
 ## H. Current Project State
-- **Giai đoạn:** Phase 2 — IN PROGRESS, các tiêu chí kỹ thuật đã đạt (xem §G), chờ PO nghiệm thu. Phase 0, 1 COMPLETED.
-- **Đã hoàn thành:** P1-A, P1-B (PO duyệt); Phase 2: Input Validator, Stockfish Adapter (UCI, timeout, đóng process), Evidence Schema Pydantic (id duy nhất, source/confidence, JSON round-trip), Evidence Builder tối thiểu (tái dựng PV), CLI (`movetrace "<FEN>" [--json]`), README.
-- **Kiểm thử:** `pytest` 37 passed; `pytest -m integration` 4 passed (Stockfish 16, `/usr/games/stockfish`).
+- **Giai đoạn:** Phase 3 — IN PROGRESS (code, test, README xong; chờ PO nghiệm thu độc lập). Phase 2 chờ PO nghiệm thu. Phase 0, 1 COMPLETED.
+- **Đã hoàn thành:** P1-A, P1-B; Phase 2 (Validator, Stockfish Adapter, Evidence Schema, CLI); Phase 3: Position Delta Analyzer — events `piece_move`, `promotion`, `castling`, `capture`, `en_passant`, `material_change`, `state_change` cho nước đầu PV #1, tích hợp vào Evidence Builder, JSON `deltas`.
+- **Kiểm thử:** `pytest` 76 passed (Phase 2 giữ nguyên 37 + 39 mới); `pytest -m integration` 6 passed (Stockfish 16, `/usr/games/stockfish`).
 - **Đang thực hiện:** Không có.
-- **Chưa làm:** Position Delta, Tactical Detector, Explanation Service/LLM (chưa chọn nhà cung cấp), M5, benchmark Stage 2.
-- **Rủi ro/tồn đọng:** (1) Mới thử Stockfish 16 (apt), chưa SF19; (2) python-chess/`chess` 2.0.0 chưa kiểm — đang ghim `<2`; (3) tính tất định đa luồng chưa kiểm lặp; (4) FEN lỏng (thiếu số nước) đang theo mặc định python-chess; (5) GPL (Stockfish, python-chess) nếu phân phối; (6) Q-02…Q-16 trong technical-design §18 chưa trả lời, trừ phần brief Phase 2 đã nêu.
-- **Việc tiếp theo đề xuất (cần PO duyệt):** PO nghiệm thu Phase 2 → Phase 3/4 (delta + tactics tối thiểu trong Evidence Builder) rồi Phase 6 (Explanation + LLM; cần PO chọn nhà cung cấp).
+- **Chưa làm:** Tactical Detector, Explanation Service/LLM (chưa chọn nhà cung cấp), M5, benchmark Stage 2, delta đặc điểm thế cờ (trung tâm, an toàn vua…). Không xử lý QA-001…QA-008 của Phase 2 (ngoài phạm vi Phase 3, không có lỗi cản trở).
+- **Rủi ro/tồn đọng:** (1) Mới thử Stockfish 16, chưa SF19; (2) `chess` 2.0.0 chưa kiểm (ghim `<2`); (3) tính tất định đa luồng chưa kiểm lặp; (4) FEN lỏng theo mặc định python-chess; (5) GPL nếu phân phối; (6) Q-02…Q-16 trong technical-design §18 còn mở; (7) Delta chỉ hỗ trợ cờ tiêu chuẩn (nhập thành tính theo ô cố định, chưa Chess960); (8) thay đổi schema 0.2 do Dev đề xuất (D-023), PO cần xác nhận.
+- **Việc tiếp theo đề xuất (cần PO duyệt):** PO nghiệm thu Phase 2/3 → định phạm vi Phase 4 (tactics tối thiểu hoặc delta mở rộng) → Explanation + LLM (PO chọn nhà cung cấp).
 
 ## I. Agent Operating Instructions
 1. Đọc CLAUDE.md trước khi làm việc.

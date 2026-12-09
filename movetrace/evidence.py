@@ -9,6 +9,7 @@ from __future__ import annotations
 import chess
 
 from . import __version__
+from .delta import analyze_move_delta
 from .engine import EngineLine, EngineResult
 from .errors import EngineCommunicationError
 from .schema import (
@@ -24,7 +25,8 @@ from .schema import (
 
 _COLOR = {chess.WHITE: "white", chess.BLACK: "black"}
 LIMITATIONS = [
-    "Chỉ có dữ kiện engine (PV, evaluation) và dữ kiện luật cờ (bắt quân, chiếu). Chưa có delta thế cờ hay phát hiện đòn chiến thuật.",
+    "Dữ kiện gồm: engine (PV, evaluation), luật cờ (bắt quân, chiếu) và delta của NƯỚC ĐẦU TIÊN trong PV #1 (`deltas`). Không phân tích các nước tiếp theo của PV hay PV khác.",
+    "Chưa có phát hiện đòn chiến thuật và không có đánh giá tốt/xấu ngoài evaluation của engine.",
     "Các candidate chỉ gồm MultiPV đã cấu hình; không có thông tin về nước ngoài danh sách này.",
 ]
 
@@ -87,7 +89,8 @@ def build_evidence(fen_original: str, board: chess.Board, result: EngineResult) 
         raise EngineCommunicationError("Engine không trả về dòng phân tích nào.")
     cfg = result.config
     candidates = []
-    for line in sorted(result.lines, key=lambda l: l.rank):
+    ordered = sorted(result.lines, key=lambda l: l.rank)
+    for line in ordered:
         cid = f"L{line.rank}"
         steps = reconstruct_pv(board, line.pv, cid)
         candidates.append(
@@ -103,6 +106,9 @@ def build_evidence(fen_original: str, board: chess.Board, result: EngineResult) 
                 steps=steps,
             )
         )
+    # Phase 3: delta chỉ cho nước đầu tiên của PV #1 (quyết định PO).
+    best = candidates[0]
+    deltas = analyze_move_delta(board, ordered[0].pv[0], best.steps[0].id)
     return EvidencePackage(
         meta=Meta(
             movetrace_version=__version__,
@@ -125,6 +131,7 @@ def build_evidence(fen_original: str, board: chess.Board, result: EngineResult) 
             fullmove_number=board.fullmove_number,
         ),
         candidates=candidates,
-        best_line_id=candidates[0].id,
+        best_line_id=best.id,
+        deltas=deltas,
         limitations=list(LIMITATIONS),
     )

@@ -6,11 +6,11 @@ không chứa kết luận. Delta/tactics/claims chưa có ở Phase 2 (sẽ th�
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.1-proposed"
+SCHEMA_VERSION = "0.2-proposed"  # 0.2: thêm `deltas` (mặc định rỗng -> JSON 0.1 vẫn đọc được)
 
 Source = Literal["input", "engine", "rules", "heuristic"]
 Confidence = Literal["exact", "engine", "heuristic"]
@@ -63,6 +63,121 @@ class Step(Evidence):
     fen_after: str
 
 
+# --- Delta events (Phase 3) -------------------------------------------------------------
+# Mọi delta event: source="rules", confidence="exact" (suy ra từ so sánh board trước/sau bằng python-chess).
+# Mỗi nước đi có đúng MỘT event "chuyển động" (piece_move | promotion | castling), tối đa MỘT event
+# "bắt quân" (capture | en_passant), tối đa MỘT material_change, và mỗi trường trạng thái đổi một state_change.
+# Không có kết luận chiến thuật hay đánh giá tốt/xấu.
+
+PieceName = Literal["pawn", "knight", "bishop", "rook", "queen", "king"]
+SquareName = str
+
+
+class DeltaBase(Evidence):
+    source: Literal["rules"] = "rules"
+    confidence: Literal["exact"] = "exact"
+    step_ref: str  # id của Step (nước đi) mà event này mô tả
+
+
+class PieceMoveEvent(DeltaBase):
+    event_type: Literal["piece_move"] = "piece_move"
+    color: Color
+    piece: PieceName
+    from_square: SquareName
+    to_square: SquareName
+    uci: str
+    san: str
+
+
+class PromotionEvent(DeltaBase):
+    event_type: Literal["promotion"] = "promotion"
+    color: Color
+    from_square: SquareName
+    to_square: SquareName
+    promoted_to: PieceName
+    uci: str
+    san: str
+
+
+class CastlingEvent(DeltaBase):
+    """Một event duy nhất cho cả vua và xe."""
+
+    event_type: Literal["castling"] = "castling"
+    color: Color
+    side: Literal["kingside", "queenside"]
+    king_from: SquareName
+    king_to: SquareName
+    rook_from: SquareName
+    rook_to: SquareName
+    uci: str
+    san: str
+
+
+class CaptureEvent(DeltaBase):
+    """Bắt quân thông thường (quân bị bắt nằm trên ô đến). En passant dùng EnPassantEvent."""
+
+    event_type: Literal["capture"] = "capture"
+    capturing_color: Color
+    capturing_piece: PieceName  # loại quân trước khi di chuyển (tốt khi bắt-phong cấp)
+    from_square: SquareName
+    square: SquareName
+    captured_color: Color
+    captured_piece: PieceName
+
+
+class EnPassantEvent(DeltaBase):
+    """Bắt tốt qua đường. `captured_square` KHÁC ô đến của nước đi."""
+
+    event_type: Literal["en_passant"] = "en_passant"
+    capturing_color: Color
+    from_square: SquareName
+    to_square: SquareName
+    captured_color: Color
+    captured_square: SquareName
+    captured_piece: Literal["pawn"] = "pawn"
+
+
+class MaterialCountChange(_Model):
+    color: Color
+    piece: PieceName
+    before: int
+    after: int
+
+
+class MaterialChangeEvent(DeltaBase):
+    """Số quân thay đổi (chỉ liệt kê loại quân có đổi). Là dữ liệu TỔNG HỢP của capture/en_passant/promotion
+    (xem `derived_from`), không phải một sự kiện độc lập thứ hai."""
+
+    event_type: Literal["material_change"] = "material_change"
+    changes: list[MaterialCountChange] = Field(min_length=1)
+    total_before: dict[Color, int]
+    total_after: dict[Color, int]
+    derived_from: list[str] = Field(min_length=1)
+
+
+class StateChangeEvent(DeltaBase):
+    """Một trường trạng thái position đã đổi (trường không đổi thì không có event)."""
+
+    event_type: Literal["state_change"] = "state_change"
+    field: Literal["side_to_move", "castling_rights", "en_passant_square", "halfmove_clock", "fullmove_number"]
+    before: str | int | None
+    after: str | int | None
+
+
+DeltaEvent = Annotated[
+    Union[
+        PieceMoveEvent,
+        PromotionEvent,
+        CastlingEvent,
+        CaptureEvent,
+        EnPassantEvent,
+        MaterialChangeEvent,
+        StateChangeEvent,
+    ],
+    Field(discriminator="event_type"),
+]
+
+
 class Candidate(Evidence):
     """Một dòng phân tích của engine (PV #rank)."""
 
@@ -107,21 +222,36 @@ class EvidencePackage(_Model):
     input: InputInfo
     candidates: list[Candidate] = Field(min_length=1)
     best_line_id: str
+    deltas: list[DeltaEvent] = Field(default_factory=list)  # Phase 3: chỉ nước đầu của PV #1
     limitations: list[str] = Field(default_factory=list)
 
     def all_evidence(self) -> list[Evidence]:
+        """Input + candidates + steps (giữ nguyên hành vi Phase 2)."""
         items: list[Evidence] = [self.input]
         for cand in self.candidates:
             items.append(cand)
             items.extend(cand.steps)
         return items
 
+    def all_records(self) -> list[Evidence]:
+        """Mọi bản ghi có id, gồm cả delta events."""
+        return [*self.all_evidence(), *self.deltas]
+
     @model_validator(mode="after")
     def _check_ids_and_best_line(self) -> "EvidencePackage":
-        ids = [e.id for e in self.all_evidence()]
+        ids = [e.id for e in self.all_records()]
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         if dupes:
             raise ValueError(f"evidence id bị trùng: {dupes}")
+        step_ids = {st.id for c in self.candidates for st in c.steps}
+        id_set = set(ids)
+        for d in self.deltas:
+            if d.step_ref not in step_ids:
+                raise ValueError(f"delta {d.id}: step_ref '{d.step_ref}' không tồn tại")
+            if isinstance(d, MaterialChangeEvent):
+                missing = [r for r in d.derived_from if r not in id_set]
+                if missing:
+                    raise ValueError(f"delta {d.id}: derived_from trỏ tới id không tồn tại: {missing}")
         if self.best_line_id not in {c.id for c in self.candidates}:
             raise ValueError("best_line_id không trỏ tới candidate nào")
         return self
