@@ -68,3 +68,15 @@ def test_delta_mate_in_one_real_engine():
     by = {d.event_type: d for d in pkg.deltas}
     assert by["piece_move"].piece == "queen" and by["capture"].captured_piece == "pawn"
     assert by["material_change"].derived_from == [by["capture"].id]
+
+
+def test_features_do_not_change_best_move_or_evidence_real_engine():
+    from movetrace.app import analyze_with_features
+    from movetrace.feature_schema import MoveTraceOutput
+
+    for fen in (START_FEN, MATE_IN_1_FEN, "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "8/P7/8/8/8/8/k6K/8 w - - 0 1"):
+        plain = analyze(fen, EngineConfig(depth=10))
+        out = analyze_with_features(fen, EngineConfig(depth=10))
+        assert out.evidence_package == plain  # best move, PV, evaluation, delta Phase 3 giữ nguyên
+        assert out.feature_report.move_uci == plain.best_move.uci
+        assert MoveTraceOutput.from_json(out.to_json()) == out

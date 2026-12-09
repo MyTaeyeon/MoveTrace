@@ -1,7 +1,7 @@
 # MoveTrace
 
 Nhập một chuỗi FEN → Stockfish tìm nước tốt nhất → xuất kết quả dạng văn bản hoặc **Evidence Package** (JSON có cấu trúc).
-Hiện có: Stockfish → best move/PV/eval + **delta evidence** của nước đầu PV #1. Chưa có LLM/giải thích; xem `docs/technical-design.md` (thiết kế) và `CLAUDE.md` (trạng thái dự án).
+Hiện có: Stockfish → best move/PV/eval + **delta evidence** của nước đầu PV #1 + (tùy chọn `--features`) **Feature Snapshot/Delta** (Phase 4). Chưa có LLM/giải thích; xem `docs/technical-design.md` (thiết kế) và `CLAUDE.md` (trạng thái dự án).
 
 ## Cài đặt
 Yêu cầu: Python 3.12+ và một binary Stockfish.
@@ -25,6 +25,8 @@ export MOVETRACE_STOCKFISH=/đường/dẫn/tới/stockfish
 ```bash
 movetrace "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
 movetrace "<FEN>" --json                 # Evidence Package dạng JSON
+movetrace "<FEN>" --features             # thêm số liệu feature trước/sau nước đầu best line (Phase 4)
+movetrace "<FEN>" --features --json      # {"evidence_package": ..., "feature_report": ...}
 movetrace "<FEN>" --depth 20 --multipv 3 --timeout 120 --engine /path/to/stockfish
 ```
 Mặc định: depth 16, MultiPV 1, Threads 1, Hash 64 MB, timeout 60s. Lỗi (FEN sai, thế cờ không hợp lệ/đã kết thúc, engine lỗi/timeout) in ra stderr, mã thoát 1.
@@ -42,6 +44,29 @@ Mặc định: depth 16, MultiPV 1, Threads 1, Hash 64 MB, timeout 60s. Lỗi (F
 Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: `movetrace "<FEN>" --json | python3 -c "import json,sys; [print(d['id'], d['event_type']) for d in json.load(sys.stdin)['deltas']]"`.
 **Schema version & tương thích:** chỉ hỗ trợ `0.1-proposed` (Phase 2, không có `deltas`) và `0.2-proposed` (Phase 3, mặc định cho package mới); version khác bị từ chối khi đọc JSON, và version cũ không bị tự nâng. Tương thích **một chiều**: schema mới đọc được package 0.1, nhưng consumer dùng schema Phase 2 (`extra=forbid`) sẽ không đọc được package 0.2 vì có `deltas`. Package 0.1 không được chứa `deltas`. Khi `deltas` không rỗng, schema kiểm: (1) mọi delta thuộc **nước đầu tiên của best line** (`best_line_id`); (2) khớp UCI/SAN/ô/màu với step; (3) **toàn bộ** danh sách được so với delta tái dựng từ `input.fen` + nước đó bằng chính `analyze_move_delta` — event thiếu, thừa, trùng hoặc sai bất kỳ trường nào (kể cả en passant `captured_square`/`captured_color`, castling `side`/`rook_*`, material, state) đều bị từ chối; (4) `fen_after` của step khớp position tái dựng. `deltas` rỗng nghĩa là chưa tính delta và vẫn hợp lệ. Không kiểm: `input.fen` so với `fen_original`, các trường Evaluation/Candidate, và việc sửa object sau khi đã tạo (`validate_assignment` chưa bật, backlog QA-H-006). `all_evidence()` giữ nguyên, `all_records()` gồm cả delta.
 
+## Position Feature Analyzer (Phase 4)
+**Mục tiêu:** tính SỐ LIỆU mô tả của position trước và sau **nước đầu tiên của best line (PV #1)** — Feature Snapshot (một position) và Feature Delta (so hai snapshot). Đây là tầng dữ liệu: **không** có LLM, điểm tổng hợp hay kết luận "nước này tốt vì feature tăng/giảm". Mọi feature dưới đây là **exact / rule-based** (python-chess), số nguyên hoặc tập ô, xếp ổn định a1..h8, deterministic. Định nghĩa máy đọc được: `movetrace.features.FEATURE_DEFINITIONS`; version `features-defs-0.1`.
+
+| Nhóm | Feature (mỗi bên Trắng/Đen riêng) | Định nghĩa & giới hạn |
+|---|---|---|
+| Material | `material.count.<loại>`, `material.value` | Số quân theo loại (không vua) và tổng giá trị P1 N3 B3 R5 Q9. Quân phong cấp tính theo loại hiện tại (FEN không có lịch sử). Không dùng để kết luận bên nào hơn. |
+| Mobility | `mobility.legal_moves` | Số nước **hợp lệ** (legal, không pseudo-legal). Bên đến lượt: số thật (`basis=side_to_move`). Bên còn lại: giá trị **giả định** nếu đến lượt họ (đổi lượt, bỏ ô en passant; `basis=hypothetical_turn_flipped`) — nên delta mobility giữa hai bên/hai thời điểm có thể khác basis (ghi ở `basis_before/after`). Không phải strategic mobility; 0 nước = chiếu hết hoặc hòa bí, phân biệt bằng `position_status` và `in_check`. |
+| Attack map | `attack_map.attacker_counts` (ô → số quân tấn công); snapshot có thêm `squares`, `count` | Theo `python-chess` `attacks`: quân trượt bị chặn bởi quân giữa (không x-ray), **bỏ qua ghim**, tốt chỉ tấn công chéo, vua tấn công ô kề; tính cả ô có quân cùng màu/đối phương/ô trống. Nhiều quân cùng tấn công → đếm từng quân. Không phải safe control; ô bị tấn công ≠ chiếm được an toàn. Đã đối chiếu với `Board.attackers` (test). |
+| Defense map | `defense_map.defender_counts` | Ô có quân **cùng màu** (kể cả vua) → số quân khác cùng màu tấn công ô đó theo attack map. Ô trống/quân đối phương không thuộc map. Quân bị ghim và vua vẫn được tính là bên bảo vệ (định nghĩa pseudo); không x-ray. Không phải khả năng phòng thủ chiến thuật. |
+| Piece activity | `piece_activity.pieces` (ô → màu, loại, `on_standard_initial_square`, ô tấn công, số ô tấn công) | Chỉ dữ kiện. `on_standard_initial_square` = đang đứng trên ô xuất phát chuẩn của loại quân/màu đó — **không** suy ra lịch sử phát triển (mã về b1 vẫn True). Không có điểm active/inactive. |
+| Pawn structure | `passed_pawns`, `isolated_pawns`, `doubled_pawns`, `connected_pawns` (+ `phalanx_pawns`, `supported_pawns`, `defending_pawns`) | Passed: không tốt địch ở cột cùng/kề phía trước. Isolated: không tốt cùng màu ở cột kề. Doubled: mọi tốt trên cột có ≥2 tốt cùng màu. Connected = phalanx (tốt kề cùng hàng) ∪ supported (được tốt bảo vệ) ∪ defending (bảo vệ tốt khác). Biên a/h chỉ có một cột kề. Không có điểm tổng hợp. |
+| King safety | `king_square`, `in_check`, `zone_squares`, `zone_attackers`, `zone_attacked_squares`, `legal_escape_squares` | Chỉ chỉ số thành phần. Zone = ô vua + ô kề (≤9). `zone_attackers` = ô quân đối phương có ô tấn công trong zone; `legal_escape_squares` = ô đến của nước vua hợp lệ, không tính nhập thành (cùng quy ước basis như mobility). Không dùng để kết luận vua an toàn/nguy hiểm; không có King Safety Score. |
+
+**Chưa triển khai (đúng phạm vi Phase 4):** mọi điểm tổng hợp (strategic mobility, safe control, king safety, piece activity, pawn structure score), heuristic active/inactive, motif chiến thuật (fork, pin, skewer, discovered attack), phân tích nhiều nước/biến, LLM. Feature không tính được (vd. thiếu vua) trả `status:"unavailable"` + lý do, không dùng số mặc định.
+
+**Cấu trúc dữ liệu** (`movetrace/feature_schema.py`):
+- `FeatureSnapshot` (`id` `FS.before`/`FS.after`, `source:"rules"`, `confidence:"exact"`, `definitions_version`, `fen`, `side_to_move`, `position_status`, `white`/`black`).
+- `FeatureDelta` — chỉ feature **có đổi** (không có delta giả), tính từ hai snapshot; `id` = `FD.<màu>.<feature>`, `before_ref`/`after_ref` trỏ tới feature trong snapshot (`FS.before.white.material.value`). Ba kiểu: `scalar` (`before`, `after`, `change` số nguyên), `set` (`before`, `after`, `added`, `removed`, `count_*`), `mapping` (`changes[{key(ô), before, after, change}]`; `null` = không có ở phía đó).
+- `FeatureReport` (`step_ref` = id Step đầu best line, `move_uci`, `before`, `after`, `deltas`, `limitations`): khi tạo/đọc JSON, snapshot và delta được **tái tính** từ `before.fen` + `move_uci` và phải khớp từng trường; sai/thiếu/thừa bị từ chối.
+- `MoveTraceOutput` (`--features --json`): `{output_version, evidence_package, feature_report}`, kiểm liên kết FEN/nước/`fen_after`.
+
+**Tương thích:** `EvidencePackage` **không đổi** (vẫn `0.2-proposed`, Phase 3 validation giữ nguyên); không có `--features` thì output text/JSON giống hệt Phase 3 (đã so byte với baseline `4df9d63`). Feature là output mode mới tùy chọn (`--features`), version riêng `0.1-proposed`; chưa được đưa vào Evidence Package.
+
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
@@ -49,4 +74,4 @@ pytest -m integration     # integration test, cần Stockfish thật
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.
