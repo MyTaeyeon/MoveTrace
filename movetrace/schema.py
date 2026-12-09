@@ -1,16 +1,24 @@
 """Evidence Schema (Pydantic v2) - xem docs/technical-design.md §8.
 
 Nguyên tắc: chỉ chứa dữ kiện đã tính được, mỗi bản ghi có id/source/confidence,
-không chứa kết luận. Delta/tactics/claims chưa có ở Phase 2 (sẽ thêm trường mới, tương thích ngược).
+không chứa kết luận.
+
+Trạng thái hiện tại (Phase 3): có `deltas` (delta của nước đầu tiên trong best line PV #1).
+Tactics và claims của LLM chưa có.
+
+Phiên bản schema được hỗ trợ: "0.1-proposed" (Phase 2, không có deltas) và "0.2-proposed"
+(Phase 3). Tương thích MỘT CHIỀU: schema mới đọc được package cũ; consumer dùng schema cũ
+(`extra="forbid"`, không có `deltas`) sẽ từ chối package 0.2.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SCHEMA_VERSION = "0.2-proposed"  # 0.2: thêm `deltas` (mặc định rỗng -> JSON 0.1 vẫn đọc được)
+SCHEMA_VERSION = "0.2-proposed"  # version dùng cho package mới
+SUPPORTED_SCHEMA_VERSIONS = ("0.1-proposed", "0.2-proposed")
 
 Source = Literal["input", "engine", "rules", "heuristic"]
 Confidence = Literal["exact", "engine", "heuristic"]
@@ -216,14 +224,47 @@ class Meta(_Model):
     engine: EngineMeta
 
 
+def _check_delta_matches_step(d: "DeltaBase", step: Step) -> None:
+    """Delta phải khớp nước đi của step được tham chiếu (UCI/SAN, màu, ô, loại quân)."""
+    m = step.move
+
+    def need(ok: bool, what: str) -> None:
+        if not ok:
+            raise ValueError(f"delta {d.id}: {what} không khớp step {step.id} ({m.uci})")
+
+    if isinstance(d, (PieceMoveEvent, PromotionEvent, CastlingEvent)):
+        need(d.uci == m.uci, f"uci '{d.uci}'")
+        need(d.san == m.san, f"san '{d.san}'")
+        need(d.color == step.mover, f"color '{d.color}'")
+    if isinstance(d, PieceMoveEvent):
+        need(d.piece == m.piece and (d.from_square, d.to_square) == (m.from_square, m.to_square), "piece/ô đi-đến")
+    elif isinstance(d, PromotionEvent):
+        need(d.promoted_to == m.promotion and (d.from_square, d.to_square) == (m.from_square, m.to_square), "promotion/ô đi-đến")
+    elif isinstance(d, CastlingEvent):
+        need(d.king_from == m.from_square and d.king_to == m.to_square, "ô của vua")
+    elif isinstance(d, CaptureEvent):
+        need((d.from_square, d.square) == (m.from_square, m.to_square) and d.capturing_color == step.mover, "ô/màu quân bắt")
+        need(d.captured_piece == step.captured, f"quân bị bắt '{d.captured_piece}'")
+    elif isinstance(d, EnPassantEvent):
+        need((d.from_square, d.to_square) == (m.from_square, m.to_square) and d.capturing_color == step.mover, "ô/màu quân bắt")
+        need(step.captured == "pawn", "quân bị bắt")
+
+
 class EvidencePackage(_Model):
-    schema_version: str = SCHEMA_VERSION
+    schema_version: Literal["0.1-proposed", "0.2-proposed"] = SCHEMA_VERSION
     meta: Meta
     input: InputInfo
     candidates: list[Candidate] = Field(min_length=1)
     best_line_id: str
     deltas: list[DeltaEvent] = Field(default_factory=list)  # Phase 3: chỉ nước đầu của PV #1
     limitations: list[str] = Field(default_factory=list)
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def _supported_version(cls, v: object) -> object:
+        if not isinstance(v, str) or v not in SUPPORTED_SCHEMA_VERSIONS:
+            raise ValueError(f"schema_version không được hỗ trợ: {v!r}; chỉ hỗ trợ {list(SUPPORTED_SCHEMA_VERSIONS)}")
+        return v  # không tự nâng version khi đọc package cũ
 
     def all_evidence(self) -> list[Evidence]:
         """Input + candidates + steps (giữ nguyên hành vi Phase 2)."""
@@ -243,17 +284,26 @@ class EvidencePackage(_Model):
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         if dupes:
             raise ValueError(f"evidence id bị trùng: {dupes}")
-        step_ids = {st.id for c in self.candidates for st in c.steps}
+        if self.best_line_id not in {c.id for c in self.candidates}:
+            raise ValueError("best_line_id không trỏ tới candidate nào")
+        if self.deltas and self.schema_version == "0.1-proposed":
+            raise ValueError("schema_version 0.1-proposed không có `deltas`; dùng 0.2-proposed")
+        steps_by_id = {st.id: st for c in self.candidates for st in c.steps}
+        first_step = self.best_line.steps[0]  # delta chỉ được mô tả nước đầu tiên của best line (PV #1)
         id_set = set(ids)
         for d in self.deltas:
-            if d.step_ref not in step_ids:
+            if d.step_ref not in steps_by_id:
                 raise ValueError(f"delta {d.id}: step_ref '{d.step_ref}' không tồn tại")
+            if d.step_ref != first_step.id:
+                raise ValueError(
+                    f"delta {d.id}: step_ref '{d.step_ref}' không phải nước đầu tiên của best line "
+                    f"'{self.best_line_id}' (chỉ được phép '{first_step.id}')"
+                )
+            _check_delta_matches_step(d, first_step)
             if isinstance(d, MaterialChangeEvent):
                 missing = [r for r in d.derived_from if r not in id_set]
                 if missing:
                     raise ValueError(f"delta {d.id}: derived_from trỏ tới id không tồn tại: {missing}")
-        if self.best_line_id not in {c.id for c in self.candidates}:
-            raise ValueError("best_line_id không trỏ tới candidate nào")
         return self
 
     @property

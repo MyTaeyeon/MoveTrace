@@ -40,7 +40,7 @@ Mặc định: depth 16, MultiPV 1, Threads 1, Hash 64 MB, timeout 60s. Lỗi (F
 | `state_change` | Mỗi trường đổi: `side_to_move`, `castling_rights`, `en_passant_square`, `halfmove_clock`, `fullmove_number` (trường không đổi thì không có event) |
 
 Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: `movetrace "<FEN>" --json | python3 -c "import json,sys; [print(d['id'], d['event_type']) for d in json.load(sys.stdin)['deltas']]"`.
-Tương thích: `schema_version` = `0.2-proposed`; `deltas` mặc định rỗng nên JSON Phase 2 (`0.1`) vẫn đọc được; `all_evidence()` giữ nguyên, `all_records()` gồm cả delta.
+**Schema version & tương thích:** chỉ hỗ trợ `0.1-proposed` (Phase 2, không có `deltas`) và `0.2-proposed` (Phase 3, mặc định cho package mới); version khác bị từ chối khi đọc JSON, và version cũ không bị tự nâng. Tương thích **một chiều**: schema mới đọc được package 0.1, nhưng consumer dùng schema Phase 2 (`extra=forbid`) sẽ không đọc được package 0.2 vì có `deltas`. Package 0.1 không được chứa `deltas`. Mọi delta phải thuộc **nước đầu tiên của best line** (`best_line_id`) và khớp UCI/SAN/ô/màu với step tương ứng; vi phạm thì validate lỗi. `all_evidence()` giữ nguyên, `all_records()` gồm cả delta.
 
 ## Kiểm thử
 ```bash
