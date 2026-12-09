@@ -16,7 +16,7 @@
   6. So sánh các biến cờ.
   7. Giải thích nước đi dựa trên bằng chứng phân tích.
 - **Giai đoạn hiện tại:** Phase 1 (làm rõ yêu cầu) — Phase 0 COMPLETED.
-- **Tài liệu chi tiết:** `docs/product-requirements.md` (nguồn chính cho yêu cầu sản phẩm).
+- **Tài liệu chi tiết:** `docs/product-requirements.md` (yêu cầu sản phẩm); `docs/technical-design.md` (đề xuất kỹ thuật P1-B, toàn bộ `[PROPOSED]`, chờ PO).
 
 ## B. Yêu cầu sản phẩm
 **Nguyên tắc bất biến [CONFIRMED]:** LLM KHÔNG được bịa nước đi, biến cờ, đánh giá hay đòn chiến thuật. Mọi lời giải thích phải có căn cứ từ dữ liệu phân tích đã kiểm chứng.
@@ -33,7 +33,7 @@ Chi tiết: `docs/product-requirements.md`. Tóm tắt:
 **TBD:** đối tượng người dùng (newbie/lâu năm); độ dài & mức chi tiết giải thích; format đầu ra LLM; thiết kế engine phân tích; tech stack & nhà cung cấp LLM; tiêu chí độ chính xác toàn diện; giao diện; ngôn ngữ giải thích; tham số Stockfish.
 
 ## C. Kiến trúc hệ thống
-**[PROPOSED] — chưa phải thiết kế kỹ thuật được phê duyệt.** Rà soát MVP (P1-A) có ở `docs/product-requirements.md` §10: M5 có thể hoãn sang Stage 2; M3/M4 cần ở mức tối thiểu — chỉ là đề xuất, chờ PO. Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED.
+**[PROPOSED] — chưa phải thiết kế kỹ thuật được phê duyệt.** Rà soát MVP (P1-A) có ở `docs/product-requirements.md` §10: M5 có thể hoãn sang Stage 2; M3/M4 cần ở mức tối thiểu — chỉ là đề xuất, chờ PO. Chi tiết kỹ thuật chưa nêu = TBD. Trạng thái triển khai của cả 6 module: NOT STARTED. P1-B đề xuất đơn giản hóa (gộp M2+M3+M4 thành Evidence Builder, hoãn M5) — xem `docs/technical-design.md` §11; chờ PO.
 
 | # | Module | Trách nhiệm | Input dự kiến | Output dự kiến | Phụ thuộc |
 |---|---|---|---|---|---|
@@ -47,7 +47,7 @@ Chi tiết: `docs/product-requirements.md`. Tóm tắt:
 Luồng dự kiến: M1 → M2 → (M3, M4) → M5 → M6.
 
 ## D. Công nghệ sử dụng
-Repo trống → không có gì được xác định. Không tự chọn công nghệ; cần PO quyết định.
+Chưa có công nghệ nào được PO duyệt. Đề xuất P1-B (`[PROPOSED]`, chi tiết `docs/technical-design.md` §17): Python 3.12+, CLI + lõi thư viện, Stockfish binary (UCI) qua python-chess, Pydantic v2, interface `LLMProvider` (nhà cung cấp: PO chọn), pytest. Không tự chọn thay PO; mọi mục bên dưới vẫn TBD cho đến khi duyệt.
 
 | Hạng mục | Giá trị |
 |---|---|
@@ -67,7 +67,7 @@ Roadmap ban đầu; có thể đề xuất điều chỉnh. Trạng thái: NOT S
 | Phase | Mục tiêu | Công việc | Bàn giao | Phụ thuộc | Nghiệm thu | Trạng thái |
 |---|---|---|---|---|---|---|
 | 0 | Khởi tạo dự án & tài liệu | Tạo CLAUDE.md | CLAUDE.md | — | File đủ mục §A–J; PO duyệt | COMPLETED (PO chuyển sang P1-A) |
-| 1 | Làm rõ yêu cầu & thiết kế kỹ thuật | Chốt input/output, chọn stack, thiết kế module & schema dữ liệu, tiêu chí chính xác | Tài liệu yêu cầu + thiết kế được duyệt; cập nhật §B/§D | P0 + quyết định PO | PO duyệt thiết kế; TBD §D được giải quyết | IN PROGRESS (P1-A xong: product requirements) |
+| 1 | Làm rõ yêu cầu & thiết kế kỹ thuật | Chốt input/output, chọn stack, thiết kế module & schema dữ liệu, tiêu chí chính xác | Tài liệu yêu cầu + thiết kế được duyệt; cập nhật §B/§D | P0 + quyết định PO | PO duyệt thiết kế; TBD §D được giải quyết | IN PROGRESS (P1-A xong: product requirements; P1-B xong: đề xuất kỹ thuật `docs/technical-design.md`, chờ PO duyệt) |
 | 2 | Tích hợp Stockfish, chuẩn hóa output | Chạy Stockfish, thu best move/MultiPV/PV/eval, định nghĩa schema chuẩn | Module 1 + schema + test | P1 | Output đúng schema trên bộ thế cờ mẫu; test qua | NOT STARTED |
 | 3 | Position Reconstructor | Dựng lại vị trí theo từng nước của PV | Module 2 + test | P2 | Vị trí tái dựng khớp tham chiếu độc lập (bộ test) | NOT STARTED |
 | 4 | Position Delta Analyzer | Xác định & tính thay đổi đặc điểm thế cờ | Module 3 + danh sách đặc điểm + test | P3, đặc điểm được chốt ở P1 | Delta đúng trên bộ test đã gán nhãn | NOT STARTED |
@@ -94,16 +94,17 @@ Lưu ý: kiến trúc 6 module là **đề xuất**, chưa có quyết định p
 |---|---|---|---|---|---|
 | 2026-12-09 | P0: kiểm tra repo, tạo CLAUDE.md | Thêm `CLAUDE.md` (repo trống trước đó) | N/A (tài liệu) | Hoàn tất | — |
 | 2026-12-09 | P1-A: product requirements | Thêm `docs/product-requirements.md`; cập nhật `CLAUDE.md` (§A,B,C,E,F,G,H); rà soát kiến trúc (chỉ đề xuất) | N/A (tài liệu; không đổi source code) | Hoàn tất, chờ PO duyệt | Các mục TBD ở §B |
+| 2026-12-09 | P1-B: technical discovery & architecture proposal | Thêm `docs/technical-design.md` (18 mục: stack, Stockfish/UCI, schema bằng chứng, delta, tactics, kiến trúc, test, chi phí, câu hỏi PO); cập nhật `CLAUDE.md` (§A,C,D,E,G,H) | N/A (tài liệu; không code, không cài dependency, không chạy Stockfish/LLM) | Hoàn tất, chờ PO duyệt | Q-01…Q-16; giá LLM, version python-chess, GPL chưa xác minh |
 
 ## H. Current Project State
 - **Giai đoạn:** Phase 1 — IN PROGRESS (làm rõ yêu cầu & thiết kế kỹ thuật). Phase 0 COMPLETED.
-- **Milestone hiện tại:** M1 — Product Requirements (P1-A xong, chờ PO duyệt); tiếp theo: thiết kế kỹ thuật.
-- **Đã hoàn thành:** CLAUDE.md; `docs/product-requirements.md` (quyết định D-003…D-008); rà soát kiến trúc MVP (đề xuất).
+- **Milestone hiện tại:** M2 — Technical Design (P1-B xong: `docs/technical-design.md`, chờ PO duyệt). Phase 1 giữ IN PROGRESS đến khi PO duyệt.
+- **Đã hoàn thành:** `docs/technical-design.md` (đề xuất, chưa duyệt); CLAUDE.md; `docs/product-requirements.md` (quyết định D-003…D-008); rà soát kiến trúc MVP (đề xuất).
 - **Đang thực hiện:** Không có.
-- **Bị chặn:** Thiết kế kỹ thuật chờ quyết định PO về tech stack, thiết kế engine phân tích, nhà cung cấp LLM.
+- **Bị chặn:** Phase 2 chờ PO duyệt thiết kế: stack, kiến trúc đơn giản hóa, nhà cung cấp LLM (Q-01…Q-16 trong technical-design §18).
 - **Rủi ro đã biết:** (1) Chưa có tech stack; (2) Chưa có tiêu chí độ chính xác (Stage 2); (3) Kiến trúc mới ở mức đề xuất; (4) LLM có thể bịa nội dung — cần cơ chế kiểm chứng; (5) Chưa rõ đối tượng người dùng/format giải thích → khó chốt prompt/đầu ra.
 - **Cần PO quyết định:** xem TBD ở §B; thêm: phê duyệt/chỉnh sửa kiến trúc 6 module theo đề xuất MVP; ánh xạ Stage↔Phase.
-- **Việc tiếp theo đề xuất (cần PO duyệt):** P1-B — thiết kế kỹ thuật: chốt tech stack/LLM, schema dữ liệu bằng chứng, xác định mức tối thiểu M3/M4 cho MVP. Chưa có code nào trong repo.
+- **Việc tiếp theo đề xuất (cần PO duyệt):** PO review `docs/technical-design.md` và trả lời §18; sau đó khởi tạo repo + Phase 2 (Stockfish adapter + schema). Xác minh còn thiếu: giá/model LLM, version python-chess, GPL. Chưa có code nào trong repo.
 
 ## I. Agent Operating Instructions
 1. Đọc CLAUDE.md trước khi làm việc.
