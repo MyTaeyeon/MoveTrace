@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "movetrace"
+version = "0.1.0"
+description = "MoveTrace - phân tích cờ vua và giải thích nước đi dựa trên bằng chứng"
+requires-python = ">=3.12"
+# Gói PyPI của thư viện python-chess hiện tên là "chess" (import chess); "python-chess" chỉ là gói chuyển tiếp.
+dependencies = [
+    "chess>=1.11,<2",
+    "pydantic>=2.6,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+movetrace = "movetrace.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["movetrace*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: cần Stockfish binary thật (chạy: pytest -m integration)"]
+addopts = "-m 'not integration'"
