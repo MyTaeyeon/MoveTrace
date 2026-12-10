@@ -15,12 +15,18 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Chỉ cần cho movetrace-ui (kiểm tra/giải mã ảnh); lõi và CLI không import Pillow.
+vision = ["Pillow>=10"]
 
 [project.scripts]
 movetrace = "movetrace.cli:main"
+movetrace-ui = "movetrace.ui.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["movetrace*"]
+
+[tool.setuptools.package-data]
+"movetrace.ui" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

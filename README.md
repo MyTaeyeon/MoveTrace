@@ -92,11 +92,25 @@ Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: 
 
 **Giới hạn:** chỉ candidate PV #1, step đầu (Evidence cho candidate khác cần truyền delta/FeatureReport riêng — chưa dùng thật); payload nguyên văn nên bundle ~15–35 KB; một số số liệu có thể giống nhau ở hai phía (vd. `33→33` ô bị tấn công khi tập ô đổi nhưng số lượng không đổi); không giải thích "vì sao engine chọn nước này" (câu giới hạn nói rõ).
 
+## Web UI nhập ảnh (`movetrace-ui`)
+Giao diện web local để nhập ảnh bàn cờ. **Mới chỉ nhập/xem trước ảnh**: chưa nhận diện bàn cờ, chưa tạo FEN, chưa chạy phân tích. Module nhận diện M0 (`spikes/m0_screenshot/`) vẫn **experimental** (chỉ kiểm bằng ảnh tổng hợp, chưa xác nhận trên ảnh chess.com thật) và **chưa được tích hợp** vào UI.
+
+```bash
+pip install -e ".[vision]"        # Pillow, chỉ cần cho UI; CLI `movetrace` không cần
+movetrace-ui                      # http://127.0.0.1:8765/   (--port N, 0 = ngẫu nhiên; --open mở trình duyệt)
+```
+- Nhập ảnh: **Ctrl+V** (dán screenshot từ clipboard), **kéo thả** file vào khung, hoặc nút "Chọn file…". Mỗi lần một ảnh; ảnh mới thay ảnh cũ; "Xóa ảnh" để nhập lại.
+- Chấp nhận PNG/JPEG/WebP/BMP/GIF (server kiểm nội dung thật bằng Pillow, không tin phần mở rộng/Content-Type), tối đa 10 MB và 25 triệu điểm ảnh.
+- Bảo mật: chỉ bind `127.0.0.1`; kiểm `Host`/`Origin`/`Sec-Fetch-Site` (chống DNS-rebinding/CSRF); không CORS; CSP chặt; ảnh chỉ xử lý trong bộ nhớ, **không lưu**, không gửi ra ngoài; không nhận đường dẫn file từ client; không DB.
+- API: `GET /api/config`, `POST /api/image` (raw body `image/*` → metadata ảnh + `recognition.status="not_run"`).
+
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
 pytest -m integration     # integration test, cần Stockfish thật
+# test UI (tests/test_ui_server.py, test_ui_browser.py) cần Pillow ([vision]); test trình duyệt thật cần node + playwright
+# (đặt MOVETRACE_NODE_MODULES=<thư mục node_modules chứa playwright>), thiếu thì tự bỏ qua
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI nhập ảnh: `server.py`, `image_input.py`, `cli.py`, `static/`).

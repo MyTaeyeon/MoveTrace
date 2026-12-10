@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoveTrace</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header><h1>MoveTrace</h1><p class="sub">Phân tích cờ vua dựa trên bằng chứng · chạy hoàn toàn trên máy này</p></header>
+<main>
+  <section id="dropzone" tabindex="0" aria-label="Vùng nhập ảnh bàn cờ">
+    <div id="empty">
+      <div class="icon" aria-hidden="true">🖼️</div>
+      <p class="big">Paste screenshot (Ctrl+V) hoặc kéo thả ảnh vào đây</p>
+      <p class="hint">PNG, JPEG, WebP, BMP, GIF · tối đa <span id="maxmb">10</span> MB · một ảnh mỗi lần</p>
+      <button type="button" id="pick">Chọn file…</button>
+    </div>
+    <div id="preview" hidden>
+      <div class="imgwrap"><img id="img" alt="Ảnh đã nhập"></div>
+      <p id="meta" class="meta"></p>
+      <div class="actions">
+        <button type="button" id="replace">Đổi ảnh…</button>
+        <button type="button" id="clear">Xóa ảnh</button>
+      </div>
+      <p class="hint">Có thể dán (Ctrl+V) hoặc kéo thả ảnh khác để thay thế.</p>
+    </div>
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+  </section>
+  <section id="status" role="status" aria-live="polite"><p id="msg" class="info">Chưa có ảnh.</p></section>
+  <section id="note" class="note">
+    <strong>Nhận diện bàn cờ: chưa tích hợp.</strong>
+    Ảnh chỉ được kiểm tra định dạng/giải mã và xem trước. Chưa có FEN, chưa chạy phân tích.
+    Module nhận diện M0 vẫn là <em>experimental</em> (chỉ kiểm bằng ảnh tổng hợp, chưa xác nhận trên ảnh chess.com thật).
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
