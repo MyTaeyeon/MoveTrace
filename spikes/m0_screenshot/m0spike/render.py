@@ -66,7 +66,7 @@ def _font(px: int):
 def render_scene(placement: dict, theme: Theme, orientation: str = "white_bottom", cell: int = 80,
                  labels_on: bool = True, highlights: tuple = (), margins=(30, 40, 50, 60),
                  bg=(49, 46, 43), rng: random.Random | None = None, drag: tuple | None = None,
-                 drop_square: str | None = None) -> Scene:
+                 drop_square: str | None = None, drag_scale: float = 1.1, drag_alpha: int = 255) -> Scene:
     """drag=(piece, fx, fy): vẽ quân đang kéo tại toạ độ ô thực (fx, fy) (đơn vị ô, từ trên-trái bàn cờ);
     drop_square: ô nguồn bị bỏ trống."""
     rng = rng or random.Random(0)
@@ -100,12 +100,26 @@ def render_scene(placement: dict, theme: Theme, orientation: str = "white_bottom
             if p and sq != drop_square:
                 sp = cache.setdefault(p, make_sprite(p, theme.sprites, cell))
                 img.paste(sp, (x, y), sp)
+    occluded: set = set()
     if drag:
         p, fx, fy = drag
-        sp = make_sprite(p, theme.sprites, int(cell * 1.1))
-        img.paste(sp, (int(ml + fx * cell - sp.width / 2), int(mt + fy * cell - sp.height / 2)), sp)
+        sp = make_sprite(p, theme.sprites, int(round(cell * drag_scale)))
+        if drag_alpha < 255:
+            sp.putalpha(sp.getchannel("A").point(lambda v: v * drag_alpha // 255))
+        px, py = int(round(ml + fx * cell - sp.width / 2)), int(round(mt + fy * cell - sp.height / 2))
+        img.paste(sp, (px, py), sp)
+        # ô bị quân kéo phủ >= 30% diện tích ô (theo hộp sprite 'phần quân' 22%..78% x 10%..90% y)
+        bx0, bx1 = px + 0.22 * sp.width, px + 0.78 * sp.width
+        by0, by1 = py + 0.10 * sp.height, py + 0.90 * sp.height
+        for i in range(64):
+            r, c = divmod(i, 8)
+            cx0, cy0 = ml + c * cell, mt + r * cell
+            ix = max(0, min(bx1, cx0 + cell) - max(bx0, cx0))
+            iy = max(0, min(by1, cy0 + cell) - max(by0, cy0))
+            if ix * iy >= 0.3 * cell * cell:
+                occluded.add(i)
     lab = grid_labels({k: v for k, v in placement.items() if k != drop_square}, orientation)
-    return Scene(img, lab, orientation, (ml, mt, S), float(cell))
+    return Scene(img, lab, orientation, (ml, mt, S), float(cell), occluded)
 
 
 def cell_index_at(scene: Scene, x: float, y: float):
@@ -126,7 +140,7 @@ def occlude_rect(scene: Scene, rect: tuple, color=(40, 40, 40), alpha: int = 255
         cx0, cy0 = x0 + c * cs, y0 + r * cs
         ix = max(0, min(rect[2], cx0 + cs) - max(rect[0], cx0))
         iy = max(0, min(rect[3], cy0 + cs) - max(rect[1], cy0))
-        if ix * iy >= 0.3 * cs * cs:
+        if ix * iy >= 0.3 * cs * cs and alpha >= 230:   # chỉ lớp phủ (gần) đục mới che mất nội dung ô
             scene.occluded.add(i)
 
 
@@ -152,7 +166,7 @@ def draw_arrow(scene: Scene, a: int, b: int, color=(255, 170, 0), alpha=170) -> 
         vx, vy = bx - ax, by - ay
         t = max(0, min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy or 1)))
         dist = ((px - ax - t * vx) ** 2 + (py - ay - t * vy) ** 2) ** 0.5
-        if dist < cs * 0.2:
+        if dist < cs * 0.2 and alpha >= 230:
             scene.occluded.add(i)
 
 

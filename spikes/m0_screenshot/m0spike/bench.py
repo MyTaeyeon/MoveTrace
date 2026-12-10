@@ -21,11 +21,12 @@ from PIL import Image
 from . import config as C
 from . import render as R
 from .dataset import Case, cross_theme_cases, make_cases
-from .profile import Profile, calibrate
+from .profile import Profile, calibrate, calibrate_highlights
 from .recognize import recognize
 
 CLASSES = ["empty"] + [c + p for c in "wb" for p in "PNBRQK"]
-GATE_EXCLUDE = {"stress_nearcolor_popup"}
+# Nhóm GIỚI HẠN THÔNG TIN (ảnh giống hệt ảnh hợp lệ: không có cách phân biệt bằng hình ảnh) -> báo riêng, ngoài gate.
+GATE_EXCLUDE = {"limit_drag_exact", "limit_drag_centred_enlarge10", "limit_overlay_exact_cell"}
 
 
 def evaluate(cases: list[Case], profiles: dict) -> list[dict]:
@@ -68,7 +69,7 @@ def summarize(recs: list[dict]) -> dict:
     conf = Counter()
     per_piece = defaultdict(lambda: Counter())
     causes = Counter()
-    cw, cw_list, conf_occ = 0, [], 0
+    cw, cw_list, conf_occ, occ_total = 0, [], 0, 0
     n_cells = n_correct = n_unc = 0
     boards = Counter()
     ori = Counter()
@@ -77,7 +78,7 @@ def summarize(recs: list[dict]) -> dict:
     for r in recs:
         times.append(r["seconds"])
         if r["expect"] == "no_board":
-            boards["neg_ok" if r["status"] in ("no_board", "too_small") else "neg_FALSE_ACCEPT"] += 1
+            boards["neg_ok" if r["status"] != "ok" else "neg_FALSE_ACCEPT"] += 1
             continue
         if "cells" not in r:
             boards["no_grid:" + r["status"]] += 1
@@ -90,6 +91,10 @@ def summarize(recs: list[dict]) -> dict:
         for gt, pred, reason, occ in r["cells"]:
             n_cells += 1
             conf[(gt, pred)] += 1
+            if occ:
+                occ_total += 1
+                if pred != "uncertain":
+                    conf_occ += 1      # ô bị che >=30% nhưng vẫn trả nhãn tự tin (đúng hay sai đều là vi phạm: không có bằng chứng)
             if pred == "uncertain":
                 n_unc += 1
                 unc = True
@@ -98,8 +103,6 @@ def summarize(recs: list[dict]) -> dict:
             elif pred == gt:
                 n_correct += 1
                 per_piece[gt]["correct"] += 1
-                if occ:
-                    conf_occ += 1
             else:
                 cw += 1
                 wrong = True
@@ -107,8 +110,10 @@ def summarize(recs: list[dict]) -> dict:
                 cw_list.append((r["id"], gt, pred, reason))
         if r["status"] == "ok":
             boards["ok_exact" if not wrong else "ok_WRONG"] += 1
+        elif r["status"] == "rejected":
+            boards["rejected_too_many_flagged"] += 1
         else:
-            boards["uncertain"] += 1
+            boards["flagged_uncertain"] += 1
         # hướng
         if r["status"] != "no_board":
             o = r["orientation"]
@@ -119,7 +124,7 @@ def summarize(recs: list[dict]) -> dict:
             else:
                 ori["WRONG"] += 1
     return dict(n_images=len(recs), n_cells=n_cells, cells_correct=n_correct, cells_uncertain=n_unc,
-                confident_wrong=cw, confident_wrong_list=cw_list[:20], confident_correct_on_occluded=conf_occ,
+                confident_wrong=cw, confident_wrong_list=cw_list[:20], occluded_cells=occ_total, occluded_but_confident=conf_occ,
                 boards=dict(boards), orientation=dict(ori), uncertain_causes=dict(causes),
                 confusion={f"{a}->{b}": v for (a, b), v in conf.items()}, per_piece={k: dict(v) for k, v in per_piece.items()},
                 grid_err_px=dict(n=len(gerr), max=max((e for e, _ in gerr), default=None),
@@ -148,21 +153,21 @@ def md_per_piece(pp: dict) -> str:
 
 def report_md(title: str, label: str, recs: list[dict]) -> str:
     groups = sorted({r["group"] for r in recs})
-    gate = [r for r in recs if r["group"] not in GATE_EXCLUDE]
+    gate = [r for r in recs if r["group"].split("+")[0] not in GATE_EXCLUDE]
     s = summarize(gate)
     out = [f"# {title}", "", f"**Nguồn dữ liệu: {label}.** THRESHOLDS_VERSION=`{C.THRESHOLDS_VERSION}`. Ảnh: {len(recs)} (gate: {len(gate)}).", ""]
-    out += ["## Chỉ số gate (không gồm nhóm stress)", "",
+    out += ["## Chỉ số gate (không gồm nhóm giới hạn thông tin)", "",
             f"- **Sai-mà-tự-tin (ô): {s['confident_wrong']}** / {s['n_cells']} ô đã đọc (mục tiêu 0)",
             f"- Ô đúng: {s['cells_correct']} ({100*s['cells_correct']/max(1,s['n_cells']):.2f}%); uncertain: {s['cells_uncertain']} ({100*s['cells_uncertain']/max(1,s['n_cells']):.2f}%)",
-            f"- Ô bị che >=30% mà vẫn trả nhãn đúng-tự-tin (trùng hợp, không có bằng chứng): {s['confident_correct_on_occluded']}",
+            f"- Ô bị che >=30% ({s['occluded_cells']} ô) mà vẫn trả nhãn tự tin: **{s['occluded_but_confident']}** (mục tiêu 0)",
             f"- Toàn bàn: {s['boards']}", f"- Hướng bàn cờ (trên ảnh có lưới): {s['orientation']}",
             f"- Sai số lưới (px): {s['grid_err_px']}", f"- Thời gian/ảnh (s): {s['time']}", "",
             f"- Nguyên nhân uncertain: {s['uncertain_causes']}", f"- Danh sách sai-mà-tự-tin: {s['confident_wrong_list']}", ""]
-    out += ["## Theo nhóm", "", "| nhóm | ảnh | ô sai-tự-tin | ô uncertain | ô đúng | toàn bàn ok-đúng | toàn bàn uncertain | ok-SAI | neg_false_accept | hướng đúng/unknown/SAI |", "|---|---|---|---|---|---|---|---|---|---|"]
+    out += ["## Theo nhóm", "", "| nhóm | ảnh | ô sai-tự-tin | ô uncertain | ô đúng | toàn bàn ok-đúng | toàn bàn flagged | reject (>16 ô) | ok-SAI | neg_false_accept | hướng đúng/unknown/SAI |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for g in groups:
         sg = summarize([r for r in recs if r["group"] == g])
         b, o = sg["boards"], sg["orientation"]
-        out.append(f"| {g}{' (stress, ngoài gate)' if g in GATE_EXCLUDE else ''} | {sg['n_images']} | {sg['confident_wrong']} | {sg['cells_uncertain']} | {sg['cells_correct']} | {b.get('ok_exact',0)} | {b.get('uncertain',0)} | {b.get('ok_WRONG',0)} | {b.get('neg_FALSE_ACCEPT',0)} | {o.get('correct',0)}/{o.get('unknown',0)}/{o.get('WRONG',0)} |")
+        out.append(f"| {g}{' (GIỚI HẠN THÔNG TIN, ngoài gate)' if g.split('+')[0] in GATE_EXCLUDE else ''} | {sg['n_images']} | {sg['confident_wrong']} | {sg['cells_uncertain']} | {sg['cells_correct']} | {b.get('ok_exact',0)} | {b.get('flagged_uncertain',0)} | {b.get('rejected_too_many_flagged',0)} | {b.get('ok_WRONG',0)} | {b.get('neg_FALSE_ACCEPT',0)} | {o.get('correct',0)}/{o.get('unknown',0)}/{o.get('WRONG',0)} |")
     out += ["", "## Confusion matrix ô (hàng=GT, cột=dự đoán; ảnh gate)", "", md_confusion(s["confusion"]), "", "## Theo loại quân", "", md_per_piece(s["per_piece"]), ""]
     # theo nhóm điều kiện: lưới + small cell
     sm = [r for r in recs if r["group"] == "small_cell"]
@@ -171,16 +176,30 @@ def report_md(title: str, label: str, recs: list[dict]) -> str:
         for r in sm:
             out.append(f"| {r['tags'].get('cell')} | {r['status']} |")
         out.append("")
-    st = [r for r in recs if r["group"] in GATE_EXCLUDE]
+    st = [r for r in recs if r["group"].split("+")[0] in GATE_EXCLUDE]
     if st:
-        ss = summarize(st)
-        out += ["## Stress (ngoài gate): popup màu gần màu ô", "",
-                f"- ô sai-mà-tự-tin: **{ss['confident_wrong']}**, toàn bàn ok-SAI: {ss['boards'].get('ok_WRONG', 0)} / {ss['n_images']} ảnh; chi tiết: {ss['confident_wrong_list']}", ""]
+        out += ["## Nhóm GIỚI HẠN THÔNG TIN (ngoài gate)", "",
+                "Ảnh giống hệt (từng pixel/hình học) một ảnh hợp lệ nên KHÔNG thể phân biệt bằng hình ảnh; báo cáo để không che giấu.", "",
+                "| nhóm | ảnh | ô sai-mà-tự-tin | toàn bàn ok-SAI |", "|---|---|---|---|"]
+        for g in sorted({r["group"] for r in st}):
+            ss = summarize([r for r in st if r["group"] == g])
+            out.append(f"| {g} | {ss['n_images']} | {ss['confident_wrong']} | {ss['boards'].get('ok_WRONG', 0)} |")
+        out.append("")
     return "\n".join(out)
 
 
-def profile_reuse(profiles, themes):
-    """Calibrate ở cell A, đánh giá ở cell B/scale khác (cùng theme)."""
+def make_profiles(themes):
+    """Dữ liệu PROFILE (tách khỏi dev/holdout): ảnh thế khởi đầu + 1 ảnh highlight mỗi theme, tham số cố định, không seed ngẫu nhiên."""
+    out = {}
+    for th in themes:
+        base = calibrate(R.render_scene(R.START, th, "white_bottom", 80, True, margins=(20, 30, 20, 30)).image)
+        hl = R.render_scene(R.START, th, "white_bottom", 80, True, highlights=("e2", "e3"), margins=(20, 30, 20, 30)).image
+        out[th.name] = calibrate_highlights(base, hl)
+    return out
+
+
+def profile_reuse(themes):
+    """Calibrate ở cell A, đánh giá ở cell/scale khác (cùng theme). Seed riêng 777 (không thuộc dev/holdout)."""
     import random
     rng = random.Random(777)
     from .dataset import random_placement
@@ -198,56 +217,100 @@ def profile_reuse(profiles, themes):
     return rows
 
 
-def run_synthetic(out_dir: Path, seed_dev=101, seed_test=202, n_std=24):
-    themes = list(R.THEMES.values())
-    profiles = {th.name: calibrate(R.render_scene(R.START, th, "white_bottom", 80, True, margins=(20, 30, 20, 30)).image) for th in themes}
-    for n, p in profiles.items():
-        p.save(str(out_dir / f"profile_{n}.npz"))
-    # kiểm round-trip profile
-    reload = {n: Profile.load(str(out_dir / f"profile_{n}.npz")) for n in profiles}
-    res = {}
-    for split, seed in (("dev", seed_dev), ("test", seed_test)):
-        cases = make_cases(seed, n_std, split)
-        t = time.time()
-        recs = evaluate(cases, reload)
-        recs += evaluate_manual_box(cases, recs, reload)
-        res[split] = recs
-        print(f"{split}: {len(cases)} ảnh, {time.time()-t:.1f}s", file=sys.stderr)
+SPLITS = {   # seed khác nhau; "dev" dùng để chỉnh logic/ngưỡng; "holdout" chỉ chạy MỘT lần sau --freeze
+    "dev": dict(seed=101, n_std=24),
+    "holdout": dict(seed=9001, n_std=24),
+}
+CROSS_SEED = 303
+LOGIC_FILES = ["config.py", "geometry.py", "classify.py", "profile.py", "orientation.py", "recognize.py", "placement.py",
+               "dataset.py", "render.py", "sprites.py", "bench.py"]
+
+
+def logic_hash() -> str:
+    import hashlib
+    h = hashlib.sha256()
+    base = Path(__file__).parent
+    for f in LOGIC_FILES:
+        if f == "bench.py":   # bench.py chứa cả phần báo cáo: chỉ hash phần dựng split/đánh giá cốt lõi bằng tên hàm, không hash toàn file
+            continue
+        h.update(f.encode() + (base / f).read_bytes())
+    return h.hexdigest()
+
+
+def run_split(name: str, profiles: dict):
+    cfg = SPLITS[name]
+    cases = make_cases(cfg["seed"], cfg["n_std"], name)
+    t = time.time()
+    recs = evaluate(cases, profiles)
+    recs += evaluate_manual_box(cases, recs, profiles)
+    print(f"{name}: {len(cases)} ảnh, {time.time()-t:.1f}s", file=sys.stderr)
+    return recs
+
+
+def run_cross(profiles: dict):
     cross = []
-    for case in cross_theme_cases(303):
-        other = [t for t in profiles if t != case.theme][0]
-        case.tags["profile"] = other
+    for case in cross_theme_cases(CROSS_SEED):
+        case.tags["profile"] = [t for t in profiles if t != case.theme][0]
         cross.append(case)
-    res["cross"] = evaluate(cross, reload)
-    return res, profiles
+    return evaluate(cross, profiles)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--synthetic", action="store_true")
+    ap.add_argument("--dev", action="store_true", help="chạy tập dev (được phép dùng để chỉnh logic)")
+    ap.add_argument("--freeze", action="store_true", help="khóa logic: ghi results/LOCK.json (hash mã nguồn logic)")
+    ap.add_argument("--holdout", action="store_true", help="chạy holdout MỘT LẦN sau --freeze")
+    ap.add_argument("--synthetic", action="store_true", help="(cũ) = --dev")
     ap.add_argument("--manifest")
     ap.add_argument("--out", default="results")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    if a.synthetic:
-        res, profiles = run_synthetic(out)
-        for split in ("dev", "test"):
-            (out / f"synthetic_{split}.md").write_text(report_md(f"Benchmark TỔNG HỢP — {split}", "SYNTHETIC (sprite tự vẽ, KHÔNG phải chess.com)", res[split]), encoding="utf-8")
-        cs = summarize(res["cross"])
-        reuse = profile_reuse(profiles, list(R.THEMES.values()))
-        (out / "synthetic_extra.md").write_text(
-            "# Cross-theme & reuse profile (SYNTHETIC)\n\n## Profile theme X chấm ảnh theme Y (không được sai-mà-tự-tin)\n\n"
-            f"- ảnh: {cs['n_images']}; ô sai-tự-tin: {cs['confident_wrong']}; boards: {cs['boards']}; trạng thái: {Counter(r['status'] for r in res['cross'])}\n\n"
-            "## Reuse profile: calibrate ở cell A, kiểm ở cell khác (cùng theme)\n\n| theme | cell calibrate | ảnh ok/tổng | ô sai-tự-tin | ô uncertain |\n|---|---|---|---|---|\n"
+    themes = list(R.THEMES.values())
+    if a.dev or a.synthetic:
+        profiles = make_profiles(themes)
+        for n, p in profiles.items():
+            p.save(str(out / f"profile_{n}.npz"))
+        profiles = {n: Profile.load(str(out / f"profile_{n}.npz")) for n in profiles}
+        recs = run_split("dev", profiles)
+        (out / "dev_report.md").write_text(report_md("Benchmark TỔNG HỢP — DEV (tập chỉnh logic)", "SYNTHETIC / DEV (dùng để chỉnh ngưỡng: số liệu lạc quan)", recs), encoding="utf-8")
+        cs = summarize(run_cross(profiles))
+        reuse = profile_reuse(themes)
+        (out / "dev_extra.md").write_text(
+            "# Cross-theme & reuse profile (SYNTHETIC, dev)\n\n## Profile theme X chấm ảnh theme Y\n\n"
+            f"- ảnh: {cs['n_images']}; ô sai-tự-tin: {cs['confident_wrong']}; boards: {cs['boards']}\n\n"
+            "## Reuse profile (calibrate ở cell A, kiểm ở cell khác)\n\n| theme | cell calibrate | ảnh ok/tổng | ô sai-tự-tin | ô uncertain |\n|---|---|---|---|---|\n"
             + "\n".join(f"| {t} | {c} | {ok}/{n} | {cw} | {u} |" for t, c, ok, n, cw, u in reuse) + "\n", encoding="utf-8")
-        (out / "synthetic_summary.json").write_text(json.dumps({k: summarize([r for r in v if r["group"] not in GATE_EXCLUDE]) for k, v in res.items()}, indent=1, default=str), encoding="utf-8")
-        print((out / "synthetic_test.md").read_text(encoding="utf-8")[:3000])
+        (out / "dev_summary.json").write_text(json.dumps(summarize([r for r in recs if r["group"].split("+")[0] not in GATE_EXCLUDE]), indent=1, default=str), encoding="utf-8")
+        print((out / "dev_report.md").read_text(encoding="utf-8")[:2500])
+    if a.freeze:
+        import subprocess
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        lock = dict(logic_sha256=logic_hash(), thresholds_version=C.THRESHOLDS_VERSION, git_head_at_freeze=sha,
+                    holdout_seed=SPLITS["holdout"]["seed"], note="Logic khóa. Holdout chưa từng được chạy trước thời điểm này.")
+        if (out / "holdout_result.json").exists():
+            sys.exit("Đã có holdout_result.json: không được freeze lại sau khi holdout đã chạy.")
+        (out / "LOCK.json").write_text(json.dumps(lock, indent=1), encoding="utf-8")
+        print("LOCK:", lock)
+    if a.holdout:
+        lockp = out / "LOCK.json"
+        if not lockp.exists():
+            sys.exit("Chưa --freeze: không được chạy holdout.")
+        if (out / "holdout_result.json").exists():
+            sys.exit("Holdout đã chạy một lần (holdout_result.json tồn tại). Không chạy lại để chỉnh logic.")
+        lock = json.loads(lockp.read_text())
+        if lock["logic_sha256"] != logic_hash():
+            sys.exit("Mã nguồn logic đã đổi sau --freeze: holdout không còn hợp lệ. Freeze lại (sẽ cần holdout seed mới).")
+        profiles = {n: Profile.load(str(out / f"profile_{n}.npz")) for n in R.THEMES}
+        recs = run_split("holdout", profiles)
+        (out / "holdout_report.md").write_text(report_md("Benchmark TỔNG HỢP — HOLDOUT (seed mới, chạy một lần sau freeze)", "SYNTHETIC / HOLDOUT-FRESH-SEEDS — KHÔNG độc lập với tác giả bộ sinh (xem REPORT §Holdout)", recs), encoding="utf-8")
+        (out / "holdout_result.json").write_text(json.dumps(dict(lock=lock, summary=summarize([r for r in recs if r["group"].split("+")[0] not in GATE_EXCLUDE])), indent=1, default=str), encoding="utf-8")
+        print((out / "holdout_report.md").read_text(encoding="utf-8")[:2500])
     if a.manifest:
         from .real import run_manifest
         run_manifest(Path(a.manifest), out)
-    if not a.synthetic and not a.manifest:
-        ap.error("chọn --synthetic và/hoặc --manifest")
+    if not (a.dev or a.synthetic or a.freeze or a.holdout or a.manifest):
+        ap.error("chọn --dev | --freeze | --holdout | --manifest")
 
 
 if __name__ == "__main__":

@@ -8,8 +8,10 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"            # từ thư mục gốc repo (chess, pydantic, pytest) – chỉ cần cho bộ dựng/test
 pip install pillow numpy           # dependency của spike (KHÔNG thuộc pyproject.toml của core)
 cd spikes/m0_screenshot
-python -m pytest tests -q -p no:cacheprovider        # 22 passed, 1 xfailed (~2 phút)
-python -m m0spike.bench --synthetic --out results    # benchmark tổng hợp (~100 s) -> results/*.md, *.json
+python -m pytest tests -q -p no:cacheprovider        # vài phút (xem REPORT.md cho số test)
+python -m m0spike.bench --dev --out results          # tập DEV (được phép dùng để chỉnh logic) -> results/dev_*.md
+python -m m0spike.bench --freeze --out results       # khóa logic (hash mã nguồn) -> results/LOCK.json
+python -m m0spike.bench --holdout --out results      # holdout seed mới: chạy MỘT LẦN sau freeze; từ chối nếu logic đổi/đã chạy
 ```
 `pytest` ở thư mục gốc repo **không** thu thập test của spike (`testpaths = ["tests"]`), nên regression cũ không đổi.
 
@@ -35,3 +37,14 @@ python -m m0spike.bench --manifest data/real/manifest.json --out results
 | `m0spike/orientation.py` | hướng bàn cờ từ glyph nhãn (bỏ phiếu 16 glyph); không đủ tín hiệu → `unknown` |
 | `m0spike/recognize.py` | pipeline ảnh → `Reading` |
 | `m0spike/dataset.py`, `bench.py`, `real.py` | bộ ca tổng hợp (seeded), benchmark/báo cáo, chế độ ảnh thật |
+
+## Quy tắc chấp nhận ảnh (m0spike/placement.py)
+`placement_field(reading, orientation=None)` là cổng DUY NHẤT biến kết quả nhận diện thành trường 1 của FEN, và ném `BoardNotAccepted` nếu: status != ok; còn ô `uncertain`; hướng chưa xác định mà người dùng chưa chọn; hướng người dùng mâu thuẫn hướng tự phát hiện. Xác nhận của người dùng KHÔNG thay thế việc từ chối ảnh không đủ bằng chứng.
+
+## Chia dữ liệu (xem REPORT.md §Holdout)
+| Vai trò | Nguồn | Được dùng để chỉnh logic? |
+|---|---|---|
+| Profile/calibration | ảnh thế khởi đầu + 1 ảnh highlight mỗi theme, tham số cố định (`bench.make_profiles`) | — |
+| DEV | `bench.SPLITS["dev"]` seed 101 | Có |
+| HOLDOUT | `bench.SPLITS["holdout"]` seed 9001, chạy một lần sau `--freeze` | **Không** |
+| Reuse profile / cross-theme | seed 777 / 303 | Không dùng chỉnh ngưỡng |

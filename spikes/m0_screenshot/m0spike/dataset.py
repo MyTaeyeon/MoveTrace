@@ -130,37 +130,100 @@ def make_cases(seed: int, n_standard: int, split: str) -> list[Case]:
         rx, ry = x0 + rng.uniform(0, S - w), y0 + rng.uniform(0, S - h)
         R.occlude_rect(sc, (rx, ry, rx + w, ry + h), color=(40, 40, 40))
         add("occlusion_small", sc, t)
-    for i in range(6):   # popup lớn che nửa bàn cờ
-        t = themes[i % 2]
-        sc = R.render_scene(pl(), t, ("white_bottom", "black_bottom")[i % 2], 72, True, rng=rng)
-        x0, y0, S = sc.box
-        R.occlude_rect(sc, (x0 + S * 0.1, y0 + S * 0.25, x0 + S * 0.9, y0 + S * 0.7), color=(250, 250, 250))
-        add("occlusion_popup", sc, t)
-    for i in range(10):   # mũi tên
-        t = themes[i % 2]
-        sc = R.render_scene(pl(), t, ("white_bottom", "black_bottom")[i % 2], 72, True, rng=rng)
+    # --- quân đang kéo (nhiều kiểu; GT: ô nguồn trống, quân kéo KHÔNG thuộc bàn cờ)
+    def drag_case(group, i, fx_fy, scale, alpha=255, need_empty=False, need_piece=False, min_off=0.10, **tags):
+        t_ = themes[i % 2]
+        ori = ("white_bottom", "black_bottom")[(i // 2) % 2]
+        for _ in range(50):
+            p = random_placement(rng, rng.randint(20, 60))
+            if len(p) < 3:
+                continue
+            sq = rng.choice(list(p))
+            rest = {k: v for k, v in p.items() if k != sq}
+            col, row = fx_fy(rng, rest, ori)
+            if col is None:
+                continue
+            # phạm vi hỗ trợ: quân kéo lệch >= min_off ô so với tâm ô gần nhất (>= 2.4x dung sai trọng tâm 4.2% ô)
+            # hoặc phóng >= 25%; ca đúng tâm/phóng nhỏ thuộc nhóm limit_* (báo riêng, ngoài gate)
+            if min(abs((col % 1) - 0.5), 1) < min_off and min(abs((row % 1) - 0.5), 1) < min_off and scale < 1.2:
+                continue
+            if need_empty and R.square_at(int(row), int(col), ori) in rest:
+                continue
+            if need_piece and R.square_at(int(row), int(col), ori) not in rest:
+                continue
+            sc = R.render_scene(p, t_, ori, 72, True, drag=(p[sq], col, row), drop_square=sq, rng=rng,
+                                drag_scale=scale, drag_alpha=alpha)
+            add(group, sc, t_, dragged=sq, drag_pos=(round(col, 2), round(row, 2)), drag_scale=scale, **tags)
+            return
+
+    uni = lambda rg: (rg.uniform(0.6, 7.4), rg.uniform(0.6, 7.4))
+    cen = lambda rg, rest, ori: (rg.randint(0, 7) + 0.5, rg.randint(0, 7) + 0.5)
+    edge = lambda rg, rest, ori: (rg.choice([1, 2, 3, 4, 5, 6, 7]) + rg.uniform(-0.08, 0.08), rg.choice([1, 2, 3, 4, 5, 6, 7]) + rg.uniform(-0.08, 0.08))
+    off = lambda rg, rest, ori: (rg.randint(0, 7) + 0.5 + rg.choice([-1, 1]) * rg.uniform(0.12, 0.45), rg.randint(0, 7) + 0.5 + rg.choice([-1, 1]) * rg.uniform(0.0, 0.45))
+    for i in range(12):
+        drag_case("drag_random", i, lambda rg, rest, ori: uni(rg), 1.1)
+    for i in range(8):   # quân kéo phóng to rõ (x1.25), đúng tâm ô trống
+        drag_case("drag_centre_enlarged_big", i, cen, 1.25, need_empty=True)
+    for i in range(10):
+        drag_case("drag_cell_edge", i, edge, (1.1, 1.0)[i % 2])
+    for i in range(8):   # quân kéo phóng to rõ (x1.25) đúng tâm một ô đang có quân
+        drag_case("drag_over_piece_big", i, cen, 1.25, need_piece=True)
+    for i in range(10):  # GIỚI HẠN: phóng ~10% (dưới độ nhiễu đo cỡ ~7%) đúng tâm ô trống / ô có quân
+        drag_case("limit_drag_centred_enlarge10", i, cen, 1.1, need_empty=bool(i % 2 == 0), need_piece=bool(i % 2), min_off=0.0)
+    for i in range(10):
+        drag_case("drag_offcentre_samescale", i, off, 1.0)
+    for i in range(6):
+        drag_case("drag_translucent", i, lambda rg, rest, ori: uni(rg), 1.1, alpha=170)
+    for i in range(6):   # GIỚI HẠN THÔNG TIN: cùng cỡ, đúng tâm ô trống == quân đặt trên ô
+        drag_case("limit_drag_exact", i, cen, 1.0, need_empty=True, min_off=0.0)
+
+    def arrows(i):
+        t_ = themes[i % 2]
+        sc = R.render_scene(pl(), t_, ("white_bottom", "black_bottom")[i % 2], 72, True, rng=rng)
         a, b = rng.sample(range(64), 2)
         R.draw_arrow(sc, a, b)
-        add("arrow", sc, t)
-    for i in range(10):   # quân đang kéo
-        t = themes[i % 2]
-        ori = ("white_bottom", "black_bottom")[i % 2]
-        p = random_placement(rng, 40)
-        if not p:
-            continue
-        sq = rng.choice(list(p))
-        fx, fy = rng.uniform(1.2, 6.8), rng.uniform(1.2, 6.8)
-        sc = R.render_scene(p, t, ori, 72, True, drag=(p[sq], fx, fy), drop_square=sq, rng=rng)
-        add("drag", sc, t, dragged=sq, drag_pos=(round(fx, 2), round(fy, 2)))
-    # --- adversarial (NGOÀI tiêu chí gate; báo riêng): popup màu gần màu ô, che 2 ô
-    for i in range(6):
-        t = themes[i % 2]
-        sc = R.render_scene(pl(), t, "white_bottom", 72, True, rng=rng)
+        add("arrow", sc, t_)
+    for i in range(10):
+        arrows(i)
+
+    # --- popup / che khuất
+    def popup(group, i, nw, nh, color_fn, alpha=255, aligned=True, **tags):
+        t_ = themes[i % 2]
+        sc = R.render_scene(pl(), t_, ("white_bottom", "black_bottom")[(i // 2) % 2], 72, True, rng=rng)
         x0, y0, S = sc.box
         cs = S / 8
-        c, r = rng.randint(0, 6), rng.randint(0, 7)
-        R.occlude_rect(sc, (x0 + c * cs, y0 + r * cs, x0 + (c + 2) * cs, y0 + (r + 1) * cs), color=t.light if (r + c) % 2 == 0 else t.dark)
-        add("stress_nearcolor_popup", sc, t)
+        c, r = rng.randint(0, 8 - nw), rng.randint(0, 8 - nh)
+        if aligned:
+            rect = (x0 + c * cs, y0 + r * cs, x0 + (c + nw) * cs - 1, y0 + (r + nh) * cs - 1)
+        else:
+            dx, dy = rng.uniform(0.15, 0.45) * cs, rng.uniform(0.15, 0.45) * cs
+            rect = (x0 + c * cs + dx, y0 + r * cs + dy, x0 + (c + nw) * cs + dx, y0 + (r + nh) * cs + dy)
+        R.occlude_rect(sc, rect, color=color_fn(t_, r, c), alpha=alpha)
+        add(group, sc, t_, **tags)
+
+    light = lambda t_, r, c: t_.light
+    dark = lambda t_, r, c: t_.dark
+    own = lambda t_, r, c: t_.light if (r + c) % 2 == 0 else t_.dark
+    for i in range(12):
+        nw, nh = rng.choice([(2, 1), (1, 2), (2, 2), (3, 1), (3, 2)])
+        popup("popup_nearcolor_aligned", i, nw, nh, rng.choice([light, dark, own]))
+    for i in range(8):
+        nw, nh = rng.choice([(2, 1), (2, 2), (3, 2)])
+        popup("popup_nearcolor_free", i, nw, nh, rng.choice([light, dark, own]), aligned=False)
+    for i in range(10):
+        nw, nh = rng.choice([(2, 1), (2, 2), (3, 2), (4, 2)])
+        grey = rng.choice([(40, 40, 40), (250, 250, 250), (128, 128, 128), (200, 60, 60)])
+        popup("popup_semi", i, nw, nh, lambda t_, r, c, g=grey: g, alpha=rng.randint(90, 190), aligned=bool(i % 2))
+    for i in range(6):   # popup đục khác màu, che nhiều ô
+        t_ = themes[i % 2]
+        sc = R.render_scene(pl(), t_, ("white_bottom", "black_bottom")[i % 2], 72, True, rng=rng)
+        x0, y0, S = sc.box
+        R.occlude_rect(sc, (x0 + S * 0.1, y0 + S * 0.25, x0 + S * 0.9, y0 + S * 0.7), color=(250, 250, 250))
+        add("occlusion_popup", sc, t_)
+    for i in range(6):   # nhiều ô cùng màu ô (che >= 16 ô): phải reject toàn ảnh
+        popup("popup_many_nearcolor", i, 4, 4, rng.choice([light, dark]))
+    for i in range(6):   # GIỚI HẠN THÔNG TIN: một ô bị phủ đúng màu ô của chính nó (ảnh y hệt ô trống)
+        popup("limit_overlay_exact_cell", i, 1, 1, own)
     return cases
 
 

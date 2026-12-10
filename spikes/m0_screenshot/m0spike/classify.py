@@ -49,16 +49,27 @@ def _grow(seed, allowed):
     return cur
 
 
-def analyze(cells: np.ndarray, expected: np.ndarray) -> dict:
-    """cells (64,N,N,3); expected (64,3) màu ô kỳ vọng theo parity."""
+def _tint_match(bg: np.ndarray, tints: dict | None) -> np.ndarray:
+    """Nền lệch màu ô kỳ vọng chỉ được chấp nhận nếu khớp một màu highlight ĐÃ HỌC từ ảnh hiệu chuẩn (theo parity)."""
+    ok = np.zeros(64, bool)
+    if not tints:
+        return ok
+    for i in range(64):
+        for col in tints.get("light" if (i // 8 + i % 8) % 2 == 0 else "dark", []):
+            if np.abs(bg[i] - np.array(col, np.float32)).max() <= C.BG_TOL:
+                ok[i] = True
+                break
+    return ok
+
+
+def analyze(cells: np.ndarray, expected: np.ndarray, tints: dict | None = None) -> dict:
+    """cells (64,N,N,3); expected (64,3) màu ô kỳ vọng theo parity; tints: highlight đã học (hoặc None)."""
     ringpix = cells[:, _ring, :]
     bg = np.median(ringpix, axis=1)
     uni = (np.abs(ringpix - bg[:, None, :]).max(-1) <= C.RING_UNIFORM_TOL).mean(1)
     bg_dev = np.abs(bg - expected).max(-1)
     bg_ok = bg_dev <= C.BG_TOL
-    tinted = (~bg_ok) & (uni >= C.RING_UNIFORM_FRAC) & (bg_dev <= C.TINT_MAX_DIST)
-    if tinted.sum() > C.TINT_MAX_CELLS:
-        tinted = np.zeros(64, bool)
+    tinted = (~bg_ok) & (uni >= C.RING_UNIFORM_FRAC) & _tint_match(bg, tints)
     ring_ok = uni >= C.RING_UNIFORM_FRAC
     diff = np.abs(cells - bg[:, None, None, :]).max(-1)
     mask = diff > C.MASK_T
@@ -82,12 +93,25 @@ def analyze(cells: np.ndarray, expected: np.ndarray) -> dict:
             for dx in (0, 1, 2):
                 e &= p[:, dy:dy + N, dx:dx + N]
         inter = e
+    # hình học silhouette (48x48): hộp bao + trọng tâm -> phát hiện quân lệch tâm/khác cỡ (quân kéo, che một phần)
+    idx = np.arange(N)
+    gs = sil & ~_corner[None]   # bỏ khối góc: glyph tọa độ dính vào quân không làm lệch số đo
+    tot = np.maximum(gs.reshape(64, -1).sum(1), 1)
+
+    def extent(counts):   # khoảng giữa phân vị 3% và 97% (bền với phần nhô mảnh/glyph dính vào quân)
+        cum = np.cumsum(counts, 1) / tot[:, None]
+        return (cum >= C.EXTENT_Q).argmax(1), (cum >= 1 - C.EXTENT_Q).argmax(1)
+
+    x_lo, x_hi = extent(gs.sum(1))
+    y_lo, y_hi = extent(gs.sum(2))
+    geom = np.stack([(gs * idx[None, None, :]).sum((1, 2)) / tot, (gs * idx[None, :, None]).sum((1, 2)) / tot,
+                     (x_hi - x_lo + 1).astype(np.float32), (y_hi - y_lo + 1).astype(np.float32)], 1)  # cx, cy, w, h
     lum = cells @ np.array([0.299, 0.587, 0.114], np.float32)
     lum_med = np.zeros(64, np.float32)
     for i in range(64):
         m = inter[i] if inter[i].sum() >= 8 else sil[i]
         lum_med[i] = np.median(lum[i][m]) if m.any() else 0.0
-    return dict(bg=bg, uni=uni, bg_ok=bg_ok, tinted=tinted, ring_ok=ring_ok, bg_dev=bg_dev, seed_n=seed_n,
+    return dict(geom=geom, bg=bg, uni=uni, bg_ok=bg_ok, tinted=tinted, ring_ok=ring_ok, bg_dev=bg_dev, seed_n=seed_n,
                 extra=extra, near=near, diff=diff, s24=s24, area=s24.reshape(64, -1).mean(1), lum=lum_med, mask=mask)
 
 
@@ -172,6 +196,8 @@ def decide(a: dict, profile, tint_overflow: bool = False) -> list[dict]:
             r["reason"] = "color_ambiguous"
         elif not (C.AREA_MIN <= ratio <= C.AREA_MAX):
             r["reason"] = "area_out_of_range"
+        elif not _geom_ok(a["geom"][i], profile.geom.get(colour + t1)):
+            r["reason"] = "geometry_off"
         else:
             # màu theo độ sáng quyết định; nhãn = loại quân thắng + màu đó (template của màu đó phải khớp đủ)
             lab = colour + t1
@@ -182,3 +208,11 @@ def decide(a: dict, profile, tint_overflow: bool = False) -> list[dict]:
                 r.update(label=lab, reason="")
         res.append(r)
     return res
+
+
+def _geom_ok(g, tg) -> bool:
+    """Quân thật nằm đúng tâm ô và đúng cỡ template; lệch tâm/khác cỡ -> không tin (quân kéo, che một phần)."""
+    if tg is None:
+        return False
+    return (abs(g[0] - tg[0]) <= C.GEOM_CENTROID_PX and abs(g[1] - tg[1]) <= C.GEOM_CENTROID_PX
+            and abs(g[2] / tg[2] - 1) <= C.GEOM_SCALE_TOL and abs(g[3] / tg[3] - 1) <= C.GEOM_SCALE_TOL)

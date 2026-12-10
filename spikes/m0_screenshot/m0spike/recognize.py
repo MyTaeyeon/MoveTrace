@@ -60,8 +60,34 @@ def recognize(data, profile: Profile, box: tuple | None = None) -> Reading:
     if grid.cell < C.MIN_CELL_PX:
         return Reading("too_small", f"cell={grid.cell:.1f}px < {C.MIN_CELL_PX}", grid, seconds=time.perf_counter() - t0)
     cells = extract_cells(img, grid.x0, grid.y0, grid.cell)
-    a = analyze(cells, _expected_colors(profile.c_light, profile.c_dark))
+    a = analyze(cells, _expected_colors(profile.c_light, profile.c_dark), profile.tints)
     sq = decide(a, profile)
+    _downgrade_near_overlay(sq)
     ori, info = detect(cells, a["bg"], profile, a["near"])
-    st = "ok" if all(s["label"] != "uncertain" for s in sq) else "uncertain"
-    return Reading(st, "", grid, ori, info, sq, time.perf_counter() - t0)
+    n_unc = sum(s["label"] == "uncertain" for s in sq)
+    if n_unc == 0:
+        st, why = "ok", ""
+    elif n_unc > C.MAX_FLAGGED:
+        st, why = "rejected", f"{n_unc} ô không xác định > {C.MAX_FLAGGED}: không xác định được phạm vi lỗi/che khuất"
+    else:
+        st, why = "uncertain", f"{n_unc} ô không xác định"
+    return Reading(st, why, grid, ori, info, sq, time.perf_counter() - t0)
+
+
+OVERLAY_REASONS = {"bg_mismatch", "ring_nonuniform", "extra_ink"}
+
+
+def _downgrade_near_overlay(sq: list) -> None:
+    """Ô 'empty' kề (4 hướng) một ô có dấu hiệu lớp phủ (nền sai màu/viền không đồng nhất/mực lạ) có thể bị
+    chính lớp phủ đó che mà màu trùng màu ô -> không có bằng chứng -> uncertain. (Ô đơn lẻ bị phủ đúng màu ô,
+    không kề ô nào lộ dấu hiệu, là giới hạn thông tin: ảnh giống hệt ô trống.)"""
+    flagged = {i for i, s in enumerate(sq) if s["label"] == "uncertain" and s["reason"] in OVERLAY_REASONS}
+    for i, s in enumerate(sq):
+        if s["label"] != "empty":
+            continue
+        r, c = divmod(i, 8)
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < 8 and 0 <= cc < 8 and rr * 8 + cc in flagged:
+                s.update(label="uncertain", reason="adjacent_to_overlay")
+                break

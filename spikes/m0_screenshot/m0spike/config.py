@@ -3,7 +3,7 @@
 Các ngưỡng được chọn trên tập DEV tổng hợp (seed khác tập TEST). Chưa được hiệu chỉnh trên ảnh chess.com thật.
 """
 
-THRESHOLDS_VERSION = "m0-0.1"
+THRESHOLDS_VERSION = "m0-0.2"
 
 MIN_CELL_PX = 24          # ô nhỏ hơn -> từ chối (too_small), không đoán
 CELL_N = 48               # chuẩn hoá mỗi ô về 48x48
@@ -12,8 +12,7 @@ RING_W = 3                # viền ô dùng ước lượng màu nền
 RING_UNIFORM_TOL = 20     # pixel viền "cùng màu nền" nếu lệch <= giá trị này
 RING_UNIFORM_FRAC = 0.70
 BG_TOL = 26               # màu nền ô so với màu ô kỳ vọng (L-inf)
-TINT_MAX_DIST = 90        # nền lệch nhưng "giống highlight" nếu lệch <= giá trị này
-TINT_MAX_CELLS = 4        # tối đa số ô highlight chấp nhận
+# (m0-0.2) bỏ TINT_MAX_DIST/TINT_MAX_CELLS: ô lệch màu nền chỉ hợp lệ nếu khớp màu highlight ĐÃ HỌC từ ảnh hiệu chuẩn
 MASK_T = 40               # pixel khác nền > T là "mực"
 SEED_LO, SEED_HI = 10, 38 # cửa sổ trung tâm để lấy hạt giống thành phần liên thông
 CORNER = 16               # khối góc (nhãn tọa độ) 16x16 trên ô 48x48
@@ -37,3 +36,7 @@ GLYPH_GAP = 0.0           # chênh NCC giữa glyph #1 và #2
 ORI_MIN_DECODED = 9      # trên 16 glyph
 ORI_MIN_VOTES = 9         # phiếu ủng hộ hướng thắng
 ORI_MAX_OTHER = 3         # phiếu tối đa cho hướng còn lại
+GEOM_CENTROID_PX = 2.0    # lệch trọng tâm tối đa (px trên ô 48x48); đo quân đặt đúng: max 1.41 -> biên 1.4x (REPORT §3)
+GEOM_SCALE_TOL = 0.075    # lệch cỡ tối đa; đo quân đặt đúng (không mờ mạnh): max 0.067 -> chỉ bắt được quân kéo phóng >= ~8%
+MAX_FLAGGED = 16          # nhiều hơn số ô bị đánh dấu -> reject toàn ảnh (không xác định được phạm vi lỗi)
+EXTENT_Q = 0.03          # phân vị đo cỡ quân (bền với nhô mảnh/halo mờ; thử 0.002 cho nhiễu cỡ lớn hơn: 0.21)

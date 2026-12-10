@@ -1,0 +1,125 @@
+{
+ "n_images": 272,
+ "n_cells": 15616,
+ "cells_correct": 14594,
+ "cells_uncertain": 1022,
+ "confident_wrong": 0,
+ "confident_wrong_list": [],
+ "occluded_cells": 389,
+ "occluded_but_confident": 0,
+ "boards": {
+  "ok_exact": 115,
+  "flagged_uncertain": 118,
+  "no_grid:no_board": 9,
+  "rejected_too_many_flagged": 15,
+  "no_grid:too_small": 6,
+  "neg_ok": 9
+ },
+ "orientation": {
+  "correct": 226,
+  "unknown": 22
+ },
+ "uncertain_causes": {
+  "geometry_off": 43,
+  "low_margin": 40,
+  "adjacent_to_overlay": 346,
+  "extra_ink": 50,
+  "low_iou": 148,
+  "color_ambiguous": 6,
+  "ring_nonuniform": 173,
+  "bg_mismatch": 216
+ },
+ "confusion": {
+  "empty->empty": 8555,
+  "bR->bR": 411,
+  "bB->bB": 393,
+  "bN->bN": 381,
+  "wQ->wQ": 187,
+  "bK->bK": 233,
+  "bP->bP": 1414,
+  "wB->wB": 367,
+  "wN->wN": 363,
+  "wR->wR": 416,
+  "wP->wP": 1452,
+  "wK->wK": 223,
+  "bQ->bQ": 199,
+  "bR->uncertain": 22,
+  "bB->uncertain": 19,
+  "wB->uncertain": 26,
+  "wN->uncertain": 23,
+  "bN->uncertain": 16,
+  "bQ->uncertain": 13,
+  "bP->uncertain": 102,
+  "wQ->uncertain": 13,
+  "empty->uncertain": 670,
+  "wP->uncertain": 79,
+  "wK->uncertain": 16,
+  "wR->uncertain": 19,
+  "bK->uncertain": 4
+ },
+ "per_piece": {
+  "empty": {
+   "correct": 8555,
+   "uncertain": 670
+  },
+  "bR": {
+   "correct": 411,
+   "uncertain": 22
+  },
+  "bB": {
+   "correct": 393,
+   "uncertain": 19
+  },
+  "bN": {
+   "correct": 381,
+   "uncertain": 16
+  },
+  "wQ": {
+   "correct": 187,
+   "uncertain": 13
+  },
+  "bK": {
+   "correct": 233,
+   "uncertain": 4
+  },
+  "bP": {
+   "correct": 1414,
+   "uncertain": 102
+  },
+  "wB": {
+   "correct": 367,
+   "uncertain": 26
+  },
+  "wN": {
+   "correct": 363,
+   "uncertain": 23
+  },
+  "wR": {
+   "correct": 416,
+   "uncertain": 19
+  },
+  "wP": {
+   "correct": 1452,
+   "uncertain": 79
+  },
+  "wK": {
+   "correct": 223,
+   "uncertain": 16
+  },
+  "bQ": {
+   "correct": 199,
+   "uncertain": 13
+  }
+ },
+ "grid_err_px": {
+  "n": 233,
+  "max": 7.25,
+  "mean": 0.5804721030042919,
+  "max_frac_cell": 0.10069444444444445
+ },
+ "time": {
+  "median": 0.1409327909999547,
+  "p95": 0.22679786000003332,
+  "max": 0.5956650529999479
+ }
+}
