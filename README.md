@@ -92,28 +92,25 @@ Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: 
 
 **Giới hạn:** chỉ candidate PV #1, step đầu (Evidence cho candidate khác cần truyền delta/FeatureReport riêng — chưa dùng thật); payload nguyên văn nên bundle ~15–35 KB; một số số liệu có thể giống nhau ở hai phía (vd. `33→33` ô bị tấn công khi tập ô đổi nhưng số lượng không đổi); không giải thích "vì sao engine chọn nước này" (câu giới hạn nói rõ).
 
-## Web UI: Screenshot → FEN (`movetrace-ui`)
-Giao diện web local: ảnh bàn cờ (một vị trí, screenshot chess.com) → nhận diện M0 → bàn cờ chỉnh sửa được → metadata → chuỗi FEN + Copy. **Không** tự gọi Engine/Explanation, không PGN/nhiều vị trí, không đổi EvidencePackage/FeatureReport/ExplainBundle/CLI. Module nhận diện M0 (`spikes/m0_screenshot/`, tái sử dụng nguyên trạng, không đổi ngưỡng) vẫn **experimental**: chỉ kiểm bằng ảnh tổng hợp, **chưa xác nhận trên ảnh chess.com thật**.
+## Web UI nhập ảnh (`movetrace-ui`)
+Giao diện web local để nhập ảnh bàn cờ. **Mới chỉ nhập/xem trước ảnh**: chưa nhận diện bàn cờ, chưa tạo FEN, chưa chạy phân tích. Module nhận diện M0 (`spikes/m0_screenshot/`) vẫn **experimental** (chỉ kiểm bằng ảnh tổng hợp, chưa xác nhận trên ảnh chess.com thật) và **chưa được tích hợp** vào UI.
 
 ```bash
-pip install -e ".[vision]"        # Pillow + numpy, chỉ cần cho UI; CLI `movetrace` không cần
-movetrace-ui                      # http://127.0.0.1:8765/   (--port N, 0 = ngẫu nhiên; --open; --profile FILE.npz)
+pip install -e ".[vision]"        # Pillow, chỉ cần cho UI; CLI `movetrace` không cần
+movetrace-ui                      # http://127.0.0.1:8765/   (--port N, 0 = ngẫu nhiên; --open mở trình duyệt)
 ```
-Luồng: (0) **hiệu chuẩn một lần mỗi theme**: nạp một screenshot *thế cờ ban đầu, Trắng ở dưới* (M0 không đóng gói hình quân; tùy chọn thêm 1 ảnh có highlight, nếu không ô highlight là `uncertain`); hồ sơ chỉ ở bộ nhớ server (hoặc `--profile` từ `python -m m0spike.cli calibrate`) · (1) Ctrl+V / kéo thả / chọn file · (2) "Nhận diện bàn cờ" · (3) kiểm tra/sửa từng ô (chọn ô → bảng quân hoặc bàn phím K Q R B N P / k q r b n p, `.`/Delete = trống) · (4) metadata · (5) "Tạo FEN" · (6) Copy.
-- Trạng thái nhận diện hiển thị riêng: thành công; ô `uncertain` (viền đỏ, dấu `?`, **không bao giờ coi là ô trống**); hướng không xác định (người dùng phải chọn; hướng tự phát hiện bị khóa); không tìm thấy bàn cờ; bàn cờ quá nhỏ; quá nhiều ô không xác định (từ chối cả ảnh); ảnh không được hỗ trợ; chưa hiệu chuẩn.
-- Metadata (`movetrace/ui/fen_builder.py`): mặc định `w`, `KQkq`, `-`, `0`, `1` được ghi rõ là **giả định, không đọc từ ảnh**; mỗi trường có nhãn nguồn (giả định mặc định / người dùng nhập / người dùng xác nhận). Từng quyền nhập thành được kiểm (vua/xe đúng ô gốc); quyền sai hiện lý do + nút "Bỏ quyền" — **không tự xóa**. Ô en passant do người dùng chọn; nếu python-chess chuẩn hóa thành `-` (không có quân bắt hợp lệ) thì UI nói rõ.
-- Chỉ tạo FEN khi: đủ 64 ô xác định, không còn `?`, hướng rõ, metadata hợp lệ, vị trí nhất quán theo python-chess và `validate_fen` (cũng loại thế chiếu hết/hòa bí). FEN sai → lỗi cụ thể, không sửa âm thầm, không tạo. Kết quả phân 3 mức: (1) cú pháp, (2) vị trí + metadata nhất quán, (3) lịch sử ván cờ **luôn CHƯA xác minh** (ảnh tĩnh không chứng minh được).
-- Bảo mật: bind `127.0.0.1`; kiểm `Host`/`Origin`/`Sec-Fetch-Site`; không CORS; CSP chặt; ảnh chỉ xử lý trong bộ nhớ, **không lưu**, không gửi ra ngoài; không DB.
-- API: `GET /api/config`; `POST /api/image` (raw `image/*`, chỉ xác minh ảnh, `recognition.status="not_run"`); `GET|POST /api/profile` (`X-MoveTrace-Kind: start|highlight`), `POST /api/profile/reset`; `POST /api/recognize` (raw `image/*` → 64 ô theo thứ tự ảnh `KQRBNPkqrbnp . ?`, hướng, lý do `uncertain`); `POST /api/check` và `POST /api/fen` (JSON; `/api/fen` mới trả FEN).
-- **Giới hạn nhận diện còn tồn tại:** (1) M0 chỉ kiểm bằng ảnh tổng hợp, chưa có ảnh chess.com thật, chưa Go/No-Go; (2) *MEDIUM-1:* quân đang kéo mà ô nguồn vẫn còn quân có thể cho FEN sai và đọc nhầm màu quân, bộ test M0 chưa có ca này; (3) *MEDIUM-2:* hộp/popup đục trùng đúng màu ô được chấp nhận như ô trống; (4) quân kéo đúng tâm/cùng cỡ, một ô bị phủ đúng màu ô là giới hạn thông tin (xem `spikes/m0_screenshot/REPORT.md`); (5) cần hiệu chuẩn theo từng theme/bộ quân, không có ảnh highlight thì ô highlight là `uncertain`; hướng cần nhãn tọa độ trong ảnh; (6) cờ tiêu chuẩn, một bàn cờ thẳng trục, nhìn đầy đủ; (7) người dùng đối chiếu từng ô với ảnh gốc — "đã xem" không đồng nghĩa "đọc đúng". Hai lỗi UI đã biết, PO chưa yêu cầu sửa: QA-UI-001 (thả file lỗi khi ảnh trước đang tải làm vùng thả kẹt busy), QA-UI-002 (thả thư mục báo nhầm mất kết nối).
+- Nhập ảnh: **Ctrl+V** (dán screenshot từ clipboard), **kéo thả** file vào khung, hoặc nút "Chọn file…". Mỗi lần một ảnh; ảnh mới thay ảnh cũ; "Xóa ảnh" để nhập lại.
+- Chấp nhận PNG/JPEG/WebP/BMP/GIF (server kiểm nội dung thật bằng Pillow, không tin phần mở rộng/Content-Type), tối đa 10 MB và 25 triệu điểm ảnh.
+- Bảo mật: chỉ bind `127.0.0.1`; kiểm `Host`/`Origin`/`Sec-Fetch-Site` (chống DNS-rebinding/CSRF); không CORS; CSP chặt; ảnh chỉ xử lý trong bộ nhớ, **không lưu**, không gửi ra ngoài; không nhận đường dẫn file từ client; không DB.
+- API: `GET /api/config`, `POST /api/image` (raw body `image/*` → metadata ảnh + `recognition.status="not_run"`).
 
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
 pytest -m integration     # integration test, cần Stockfish thật
-# test UI (test_ui_server/test_ui_fen/test_ui_screenshot/test_ui_browser) cần Pillow + numpy ([vision]); test trình duyệt thật cần node + playwright
+# test UI (tests/test_ui_server.py, test_ui_browser.py) cần Pillow ([vision]); test trình duyệt thật cần node + playwright
 # (đặt MOVETRACE_NODE_MODULES=<thư mục node_modules chứa playwright>), thiếu thì tự bỏ qua
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI Screenshot → FEN: `server.py`, `image_input.py`, `recognition.py` (cầu nối M0), `fen_builder.py`, `cli.py`, `static/`).
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI nhập ảnh: `server.py`, `image_input.py`, `cli.py`, `static/`).

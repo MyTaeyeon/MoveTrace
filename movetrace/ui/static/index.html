@@ -22,123 +22,16 @@
       <div class="actions">
         <button type="button" id="replace">Đổi ảnh…</button>
         <button type="button" id="clear">Xóa ảnh</button>
-        <button type="button" id="recognize" class="primary" disabled>Nhận diện bàn cờ</button>
       </div>
-      <p class="hint">Có thể dán (Ctrl+V) hoặc kéo thả ảnh khác để thay thế. Ảnh chỉ được xử lý trên máy này, không được lưu hay gửi đi.</p>
+      <p class="hint">Có thể dán (Ctrl+V) hoặc kéo thả ảnh khác để thay thế.</p>
     </div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
   </section>
   <section id="status" role="status" aria-live="polite"><p id="msg" class="info">Chưa có ảnh.</p></section>
-
-  <details id="calib" open>
-    <summary>Hiệu chuẩn nhận diện (M0) — <span id="calib-status" data-state="none">chưa hiệu chuẩn</span></summary>
-    <p class="hint">M0 không đóng gói hình quân cờ. Hãy nạp <strong>một screenshot thế cờ ban đầu, Trắng ở dưới</strong>, cùng theme/bộ quân với ảnh cần nhận diện
-      (một lần cho mỗi theme). Hồ sơ chỉ nằm trong bộ nhớ của server local này; ảnh hiệu chuẩn không được lưu.
-      Tùy chọn: một ảnh có ô highlight nước vừa đi (nếu không, ô highlight sẽ được đánh dấu <em>chưa xác định</em>).</p>
-    <div class="actions left">
-      <button type="button" id="calib-start-pick">Nạp ảnh thế cờ ban đầu…</button>
-      <button type="button" id="calib-hl-pick" disabled>Nạp ảnh highlight (tùy chọn)…</button>
-      <button type="button" id="calib-reset" disabled>Xóa hiệu chuẩn</button>
-    </div>
-    <p class="hint">Kéo thả file vào khung này = ảnh thế cờ ban đầu; ảnh highlight chỉ nạp bằng nút chọn file.</p>
-    <p id="calib-msg" class="info" role="status" aria-live="polite"></p>
-    <input type="file" id="calib-file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
-  </details>
-
-  <section id="rec-status" data-state="none" role="status" aria-live="polite" hidden></section>
-  <div id="redo-confirm" class="note" hidden>
-    <span id="redo-text"></span>
-    <button type="button" id="redo-yes">Nhận diện lại và xóa chỉnh sửa</button>
-    <button type="button" id="redo-no">Giữ chỉnh sửa</button>
-  </div>
-
-  <section id="editor" hidden aria-label="Bàn cờ có thể chỉnh sửa">
-    <h2>1. Kiểm tra và chỉnh sửa bàn cờ</h2>
-    <p class="hint">Bàn cờ hiển thị theo đúng thứ tự trong ảnh. Việc bạn xem bàn cờ <strong>không</strong> có nghĩa thuật toán đã đọc đúng:
-      hãy đối chiếu từng ô với ảnh gốc, kể cả những ô không bị đánh dấu.</p>
-    <div class="editor-grid">
-      <div>
-        <div id="boardwrap">
-          <div id="board" role="grid" tabindex="0" aria-label="Bàn cờ 8×8"></div>
-        </div>
-        <p class="legend"><span class="lg unc">?</span> chưa xác định (phải chọn) · <span class="lg edited">✎</span> do bạn sửa · <span class="lg sel">▢</span> đang chọn</p>
-      </div>
-      <div>
-        <fieldset id="orientation">
-          <legend>Hướng bàn cờ</legend>
-          <label><input type="radio" name="ori" value="white_bottom" id="ori-white"> Trắng ở dưới</label>
-          <label><input type="radio" name="ori" value="black_bottom" id="ori-black"> Đen ở dưới</label>
-          <p id="ori-note" class="hint"></p>
-        </fieldset>
-        <div id="cellinfo" class="cellinfo" aria-live="polite">Chọn một ô trên bàn cờ để sửa.</div>
-        <div id="palette" role="group" aria-label="Chọn quân cho ô đang chọn"></div>
-        <div class="actions left"><button type="button" id="restore" disabled>Khôi phục giá trị nhận diện của ô</button></div>
-        <p class="hint">Bàn phím: chọn ô rồi gõ K Q R B N P (hoa = Trắng, thường = Đen), <kbd>.</kbd> hoặc <kbd>Delete</kbd> = ô trống, phím mũi tên để di chuyển.</p>
-        <div id="unc-list" class="unclist" hidden></div>
-      </div>
-    </div>
-
-    <h2>2. Metadata của FEN</h2>
-    <p class="warn">Ảnh tĩnh chỉ cho biết vị trí quân. Các giá trị dưới đây <strong>không được đọc từ ảnh</strong>: mặc định là <em>giả định</em> cho tới khi bạn nhập hoặc xác nhận.</p>
-    <div id="metaform">
-      <div class="mrow" data-field="side">
-        <span class="mlabel">Bên đi tiếp</span>
-        <label><input type="radio" name="side" value="w" id="side-w" checked> Trắng (w)</label>
-        <label><input type="radio" name="side" value="b" id="side-b"> Đen (b)</label>
-        <span class="src" id="src-side"></span><button type="button" class="conf" data-confirm="side">Xác nhận</button>
-      </div>
-      <div class="mrow" data-field="castling">
-        <span class="mlabel">Quyền nhập thành</span>
-        <label><input type="checkbox" id="cs-K" data-right="K" checked> K (trắng, cánh vua)</label>
-        <label><input type="checkbox" id="cs-Q" data-right="Q" checked> Q (trắng, cánh hậu)</label>
-        <label><input type="checkbox" id="cs-k" data-right="k" checked> k (đen, cánh vua)</label>
-        <label><input type="checkbox" id="cs-q" data-right="q" checked> q (đen, cánh hậu)</label>
-        <span class="src" id="src-castling"></span><button type="button" class="conf" data-confirm="castling">Xác nhận</button>
-        <div id="cs-issues" class="issues"></div>
-      </div>
-      <div class="mrow" data-field="en_passant">
-        <span class="mlabel">En passant</span>
-        <select id="ep" aria-label="Ô en passant"></select>
-        <span class="src" id="src-en_passant"></span><button type="button" class="conf" data-confirm="en_passant">Xác nhận</button>
-        <p class="hint">Ảnh tĩnh không chứng minh được nước đi vừa rồi nên không thể biết có en passant hay không. Nếu ô được chọn không có quân nào bắt hợp lệ,
-          python-chess sẽ chuẩn hóa thành “-” và điều đó sẽ được ghi rõ.</p>
-        <p id="ep-note" class="issues"></p>
-      </div>
-      <div class="mrow" data-field="halfmove">
-        <span class="mlabel">Halfmove clock</span>
-        <input type="text" id="halfmove" inputmode="numeric" autocomplete="off" aria-label="Halfmove clock" size="6">
-        <span class="src" id="src-halfmove"></span><button type="button" class="conf" data-confirm="halfmove">Xác nhận</button>
-      </div>
-      <div class="mrow" data-field="fullmove">
-        <span class="mlabel">Fullmove number</span>
-        <input type="text" id="fullmove" inputmode="numeric" autocomplete="off" aria-label="Fullmove number" size="6">
-        <span class="src" id="src-fullmove"></span><button type="button" class="conf" data-confirm="fullmove">Xác nhận</button>
-      </div>
-    </div>
-
-    <h2>3. Tạo FEN</h2>
-    <ul id="conditions" class="conditions"></ul>
-    <div id="problems" class="issues" role="alert"></div>
-    <div class="actions left"><button type="button" id="gen" class="primary" disabled>Tạo FEN</button></div>
-
-    <section id="result" hidden aria-label="Kết quả FEN">
-      <h2>Kết quả</h2>
-      <p><code id="fen-text"></code></p>
-      <div class="actions left">
-        <button type="button" id="copy">Copy FEN</button>
-        <button type="button" id="back-edit">Quay lại chỉnh sửa</button>
-        <span id="copy-msg" class="info" role="status"></span>
-      </div>
-      <ul id="result-notes" class="conditions"></ul>
-      <p class="warn" id="history-warning"></p>
-      <p class="hint">FEN này chưa được đưa vào Engine hay phần giải thích; việc phân tích từ ảnh cần được PO duyệt riêng.</p>
-    </section>
-  </section>
-
   <section id="note" class="note">
-    <strong>Nhận diện bàn cờ (M0) là <em>experimental</em>:</strong> chỉ được kiểm bằng ảnh tổng hợp, <u>chưa xác nhận trên ảnh chess.com thật</u>.
-    Giới hạn đã biết: quân đang kéo mà ô nguồn vẫn còn quân có thể cho kết quả sai (kể cả sai màu quân); hộp/popup đục trùng đúng màu ô có thể được chấp nhận như ô trống;
-    chỉ hỗ trợ một bàn cờ, cờ tiêu chuẩn. Luôn đối chiếu kết quả với ảnh gốc.
+    <strong>Nhận diện bàn cờ: chưa tích hợp.</strong>
+    Ảnh chỉ được kiểm tra định dạng/giải mã và xem trước. Chưa có FEN, chưa chạy phân tích.
+    Module nhận diện M0 vẫn là <em>experimental</em> (chỉ kiểm bằng ảnh tổng hợp, chưa xác nhận trên ảnh chess.com thật).
   </section>
 </main>
 <script src="/app.js"></script>
