@@ -1,0 +1,135 @@
+{
+ "lock": {
+  "logic_sha256": "4d4a8cce802a6fd3aa3d896c1dd55e9cfef4cdf7d92b42f63c8bc3a3f1225450",
+  "thresholds_version": "m0-0.3",
+  "git_head_at_freeze": "0ae2103b26f54e89c5ec0d56d3bf8c382fda8cce",
+  "holdout": "holdout2",
+  "holdout_seed": 9002,
+  "note": "Logic kh\u00f3a. Holdout ch\u01b0a t\u1eebng \u0111\u01b0\u1ee3c ch\u1ea1y tr\u01b0\u1edbc th\u1eddi \u0111i\u1ec3m n\u00e0y."
+ },
+ "summary": {
+  "n_images": 293,
+  "n_cells": 17024,
+  "cells_correct": 16100,
+  "cells_uncertain": 924,
+  "confident_wrong": 0,
+  "confident_wrong_list": [],
+  "occluded_cells": 241,
+  "occluded_but_confident": 0,
+  "boards": {
+   "ok_exact": 114,
+   "flagged_uncertain": 146,
+   "no_grid:no_board": 8,
+   "rejected_too_many_flagged": 10,
+   "no_grid:too_small": 6,
+   "neg_ok": 9
+  },
+  "orientation": {
+   "correct": 248,
+   "unknown": 22
+  },
+  "uncertain_causes": {
+   "geometry_off": 42,
+   "adjacent_to_overlay": 348,
+   "extra_ink": 133,
+   "low_margin": 31,
+   "low_iou": 163,
+   "color_ambiguous": 6,
+   "ring_nonuniform": 95,
+   "bg_mismatch": 106
+  },
+  "confusion": {
+   "bR->bR": 466,
+   "empty->empty": 9288,
+   "bK->bK": 252,
+   "bB->bB": 410,
+   "bN->bN": 422,
+   "bP->bP": 1607,
+   "bQ->bQ": 220,
+   "wP->wP": 1642,
+   "wQ->wQ": 229,
+   "wB->wB": 416,
+   "wR->wR": 476,
+   "wN->wN": 420,
+   "wK->wK": 252,
+   "wQ->uncertain": 13,
+   "bR->uncertain": 21,
+   "empty->uncertain": 649,
+   "wB->uncertain": 19,
+   "bN->uncertain": 12,
+   "wN->uncertain": 8,
+   "bB->uncertain": 23,
+   "bQ->uncertain": 8,
+   "bP->uncertain": 65,
+   "wP->uncertain": 72,
+   "wR->uncertain": 14,
+   "wK->uncertain": 11,
+   "bK->uncertain": 9
+  },
+  "per_piece": {
+   "bR": {
+    "correct": 466,
+    "uncertain": 21
+   },
+   "empty": {
+    "correct": 9288,
+    "uncertain": 649
+   },
+   "bK": {
+    "correct": 252,
+    "uncertain": 9
+   },
+   "bB": {
+    "correct": 410,
+    "uncertain": 23
+   },
+   "bN": {
+    "correct": 422,
+    "uncertain": 12
+   },
+   "bP": {
+    "correct": 1607,
+    "uncertain": 65
+   },
+   "bQ": {
+    "correct": 220,
+    "uncertain": 8
+   },
+   "wP": {
+    "correct": 1642,
+    "uncertain": 72
+   },
+   "wQ": {
+    "correct": 229,
+    "uncertain": 13
+   },
+   "wB": {
+    "correct": 416,
+    "uncertain": 19
+   },
+   "wR": {
+    "correct": 476,
+    "uncertain": 14
+   },
+   "wN": {
+    "correct": 420,
+    "uncertain": 8
+   },
+   "wK": {
+    "correct": 252,
+    "uncertain": 11
+   }
+  },
+  "grid_err_px": {
+   "n": 262,
+   "max": 5.75,
+   "mean": 0.566793893129771,
+   "max_frac_cell": 0.0798611111111111
+  },
+  "time": {
+   "median": 0.17913575900001888,
+   "p95": 0.24811290300021938,
+   "max": 0.6625926550000258
+  }
+ }
+}

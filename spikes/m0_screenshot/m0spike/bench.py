@@ -53,7 +53,7 @@ def evaluate_manual_box(cases: list[Case], first: list[dict], profiles: dict) ->
     """Mô phỏng người dùng kéo khung: với ca không tìm được lưới tự động, chạy lại với khung GT."""
     out = []
     for c, r0 in zip(cases, first):
-        if c.expect != "board" or c.scene is None or "cells" in r0:
+        if c.expect == "no_board" or c.scene is None or "cells" in r0:
             continue
         prof = profiles[c.tags.get("profile", c.theme)]
         r = recognize(c.image, prof, box=c.scene.box)
