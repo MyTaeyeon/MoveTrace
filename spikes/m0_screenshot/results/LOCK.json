@@ -1,7 +1,8 @@
 {
- "logic_sha256": "ec54173c706459dc4908372ff5827085bde5ececa0b68ea33b4e3bde1c90bc35",
- "thresholds_version": "m0-0.2",
- "git_head_at_freeze": "83527877212b01a230e6cafcb00b52d211cf4ee0",
- "holdout_seed": 9001,
+ "logic_sha256": "4d4a8cce802a6fd3aa3d896c1dd55e9cfef4cdf7d92b42f63c8bc3a3f1225450",
+ "thresholds_version": "m0-0.3",
+ "git_head_at_freeze": "0ae2103b26f54e89c5ec0d56d3bf8c382fda8cce",
+ "holdout": "holdout2",
+ "holdout_seed": 9002,
  "note": "Logic kh\u00f3a. Holdout ch\u01b0a t\u1eebng \u0111\u01b0\u1ee3c ch\u1ea1y tr\u01b0\u1edbc th\u1eddi \u0111i\u1ec3m n\u00e0y."
 }

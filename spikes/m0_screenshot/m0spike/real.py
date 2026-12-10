@@ -2,6 +2,9 @@
 
 { "images": [
    {"image": "cal_01.png", "role": "calibration", "theme": "t1"},          # thế cờ ban đầu, Trắng ở dưới
+   {"image": "hl_01.png", "role": "highlight_calibration", "theme": "t1"}, # CÙNG theme, có highlight nước vừa đi; ô đi/ô đến phải
+                                                                          # gồm một ô sáng và một ô tối (vd 1.Nf3: g1 tối, f3 sáng).
+                                                                          # Không có ảnh này: mọi ô highlight bị coi là không đáng tin (uncertain)
    {"image": "g01.png", "role": "eval", "theme": "t1",
     "placement": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R",   # trường 1 của FEN (nhãn chuẩn do PO xác nhận)
     "orientation": "white_bottom", "labels_visible": true, "group": "midgame"} ] }
@@ -18,7 +21,7 @@ from PIL import Image
 from . import render as R
 from .bench import GATE_EXCLUDE, report_md, evaluate
 from .dataset import Case
-from .profile import calibrate
+from .profile import calibrate, calibrate_highlights
 
 MIN_REAL = 30
 
@@ -48,6 +51,9 @@ def run_manifest(path: Path, out: Path):
     profiles = {}
     for m in cal:
         profiles[m["theme"]] = calibrate(Image.open(base / m["image"]))
+    for m in man:
+        if m.get("role") == "highlight_calibration" and m["theme"] in profiles:
+            profiles[m["theme"]] = calibrate_highlights(profiles[m["theme"]], Image.open(base / m["image"]))
     cases = []
     for m in ev:
         if m["theme"] not in profiles:

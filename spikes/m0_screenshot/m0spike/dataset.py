@@ -48,7 +48,10 @@ def make_cases(seed: int, n_standard: int, split: str) -> list[Case]:
     rng = random.Random(seed)
     cases: list[Case] = []
 
-    def add(group, sc, theme, expect="board", **tags):
+    def add(group, sc, theme, expect=None, **tags):
+        # ảnh có quân đang kéo / popup / mũi tên / che: bàn cờ KHÔNG được chấp nhận (status != ok), dù các ô còn lại đọc đúng
+        if expect is None:
+            expect = "reject" if group.startswith(("drag_", "popup_", "occlusion_", "arrow", "limit_")) else "board"
         cases.append(Case(f"{split}-{group}-{len(cases):04d}", group, sc, sc.image, theme.name, expect, tags))
 
     def pl():
@@ -172,6 +175,19 @@ def make_cases(seed: int, n_standard: int, split: str) -> list[Case]:
         drag_case("limit_drag_centred_enlarge10", i, cen, 1.1, need_empty=bool(i % 2 == 0), need_piece=bool(i % 2), min_off=0.0)
     for i in range(10):
         drag_case("drag_offcentre_samescale", i, off, 1.0)
+    vert = lambda rg, rest, ori: (rg.randint(1, 7) + rg.uniform(-0.04, 0.04), rg.randint(1, 7) + rg.uniform(-0.04, 0.04))
+    for i in range(14):   # quân kéo nằm đúng đỉnh lưới (giữa 4 ô): hôm trước lọt vào khối góc ô
+        drag_case("drag_at_vertex", i, vert, (1.0, 1.1)[i % 2])
+    # quân kéo phần lớn nằm TRONG bàn cờ nhưng chạm vùng nhãn tọa độ (góc TL ô cột trái / góc BR ô hàng dưới)
+    inl = lambda rg, rest, ori: ((rg.uniform(0.25, 0.55), rg.randint(1, 7) + rg.uniform(-0.1, 0.25)) if rg.random() < 0.5
+                                 else (rg.randint(1, 7) + rg.uniform(0.7, 1.05), rg.uniform(7.45, 7.8)))
+    for i in range(14):
+        drag_case("drag_at_label_zone", i, inl, (1.0, 1.1)[i % 2])
+    # GIỚI HẠN THÔNG TIN: tâm quân kéo nằm đúng mép bàn cờ -> hơn nửa quân nằm NGOÀI vùng bàn cờ mà bộ nhận diện phân tích
+    outl = lambda rg, rest, ori: ((rg.uniform(-0.05, 0.12), rg.randint(1, 7) + rg.uniform(-0.4, 0.4)) if rg.random() < 0.5
+                                  else (rg.randint(1, 7) + rg.uniform(-0.4, 0.4), rg.uniform(7.88, 8.05)))
+    for i in range(10):
+        drag_case("limit_drag_mostly_outside_board", i, outl, (1.0, 1.1)[i % 2])
     for i in range(6):
         drag_case("drag_translucent", i, lambda rg, rest, ori: uni(rg), 1.1, alpha=170)
     for i in range(6):   # GIỚI HẠN THÔNG TIN: cùng cỡ, đúng tâm ô trống == quân đặt trên ô

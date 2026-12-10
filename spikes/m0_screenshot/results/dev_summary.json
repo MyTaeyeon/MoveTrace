@@ -1,125 +1,125 @@
 {
- "n_images": 272,
- "n_cells": 15616,
- "cells_correct": 14594,
- "cells_uncertain": 1022,
+ "n_images": 293,
+ "n_cells": 16896,
+ "cells_correct": 15947,
+ "cells_uncertain": 949,
  "confident_wrong": 0,
  "confident_wrong_list": [],
- "occluded_cells": 389,
+ "occluded_cells": 258,
  "occluded_but_confident": 0,
  "boards": {
   "ok_exact": 115,
-  "flagged_uncertain": 118,
-  "no_grid:no_board": 9,
-  "rejected_too_many_flagged": 15,
+  "flagged_uncertain": 142,
+  "no_grid:no_board": 10,
+  "rejected_too_many_flagged": 11,
   "no_grid:too_small": 6,
   "neg_ok": 9
  },
  "orientation": {
-  "correct": 226,
-  "unknown": 22
+  "correct": 245,
+  "unknown": 23
  },
  "uncertain_causes": {
-  "geometry_off": 43,
-  "low_margin": 40,
-  "adjacent_to_overlay": 346,
-  "extra_ink": 50,
-  "low_iou": 148,
-  "color_ambiguous": 6,
-  "ring_nonuniform": 173,
-  "bg_mismatch": 216
+  "geometry_off": 44,
+  "low_margin": 37,
+  "adjacent_to_overlay": 351,
+  "extra_ink": 116,
+  "low_iou": 180,
+  "color_ambiguous": 8,
+  "ring_nonuniform": 97,
+  "bg_mismatch": 116
  },
  "confusion": {
-  "empty->empty": 8555,
-  "bR->bR": 411,
-  "bB->bB": 393,
-  "bN->bN": 381,
-  "wQ->wQ": 187,
-  "bK->bK": 233,
-  "bP->bP": 1414,
-  "wB->wB": 367,
-  "wN->wN": 363,
-  "wR->wR": 416,
-  "wP->wP": 1452,
-  "wK->wK": 223,
-  "bQ->bQ": 199,
-  "bR->uncertain": 22,
-  "bB->uncertain": 19,
-  "wB->uncertain": 26,
+  "empty->empty": 9397,
+  "bR->bR": 446,
+  "bB->bB": 432,
+  "bN->bN": 410,
+  "wQ->wQ": 206,
+  "bK->bK": 255,
+  "bP->bP": 1549,
+  "wB->wB": 396,
+  "wN->wN": 398,
+  "wR->wR": 447,
+  "wP->wP": 1561,
+  "wK->wK": 239,
+  "bQ->bQ": 211,
+  "bR->uncertain": 24,
+  "bB->uncertain": 20,
+  "wB->uncertain": 27,
   "wN->uncertain": 23,
-  "bN->uncertain": 16,
+  "bN->uncertain": 11,
   "bQ->uncertain": 13,
-  "bP->uncertain": 102,
-  "wQ->uncertain": 13,
-  "empty->uncertain": 670,
+  "bP->uncertain": 88,
+  "wQ->uncertain": 14,
+  "empty->uncertain": 606,
   "wP->uncertain": 79,
-  "wK->uncertain": 16,
-  "wR->uncertain": 19,
-  "bK->uncertain": 4
+  "wK->uncertain": 18,
+  "wR->uncertain": 23,
+  "bK->uncertain": 3
  },
  "per_piece": {
   "empty": {
-   "correct": 8555,
-   "uncertain": 670
+   "correct": 9397,
+   "uncertain": 606
   },
   "bR": {
-   "correct": 411,
-   "uncertain": 22
+   "correct": 446,
+   "uncertain": 24
   },
   "bB": {
-   "correct": 393,
-   "uncertain": 19
+   "correct": 432,
+   "uncertain": 20
   },
   "bN": {
-   "correct": 381,
-   "uncertain": 16
+   "correct": 410,
+   "uncertain": 11
   },
   "wQ": {
-   "correct": 187,
-   "uncertain": 13
+   "correct": 206,
+   "uncertain": 14
   },
   "bK": {
-   "correct": 233,
-   "uncertain": 4
+   "correct": 255,
+   "uncertain": 3
   },
   "bP": {
-   "correct": 1414,
-   "uncertain": 102
+   "correct": 1549,
+   "uncertain": 88
   },
   "wB": {
-   "correct": 367,
-   "uncertain": 26
+   "correct": 396,
+   "uncertain": 27
   },
   "wN": {
-   "correct": 363,
+   "correct": 398,
    "uncertain": 23
   },
   "wR": {
-   "correct": 416,
-   "uncertain": 19
+   "correct": 447,
+   "uncertain": 23
   },
   "wP": {
-   "correct": 1452,
+   "correct": 1561,
    "uncertain": 79
   },
   "wK": {
-   "correct": 223,
-   "uncertain": 16
+   "correct": 239,
+   "uncertain": 18
   },
   "bQ": {
-   "correct": 199,
+   "correct": 211,
    "uncertain": 13
   }
  },
  "grid_err_px": {
-  "n": 233,
-  "max": 7.25,
-  "mean": 0.5804721030042919,
-  "max_frac_cell": 0.10069444444444445
+  "n": 260,
+  "max": 4,
+  "mean": 0.5673076923076923,
+  "max_frac_cell": 0.05555555555555555
  },
  "time": {
-  "median": 0.1409327909999547,
-  "p95": 0.22679786000003332,
-  "max": 0.5956650529999479
+  "median": 0.15905598500012275,
+  "p95": 0.2791547150000042,
+  "max": 0.6092732209999667
  }
 }

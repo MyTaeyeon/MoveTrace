@@ -26,7 +26,7 @@ from .recognize import recognize
 
 CLASSES = ["empty"] + [c + p for c in "wb" for p in "PNBRQK"]
 # Nhóm GIỚI HẠN THÔNG TIN (ảnh giống hệt ảnh hợp lệ: không có cách phân biệt bằng hình ảnh) -> báo riêng, ngoài gate.
-GATE_EXCLUDE = {"limit_drag_exact", "limit_drag_centred_enlarge10", "limit_overlay_exact_cell"}
+GATE_EXCLUDE = {"limit_drag_exact", "limit_drag_centred_enlarge10", "limit_drag_mostly_outside_board", "limit_overlay_exact_cell"}
 
 
 def evaluate(cases: list[Case], profiles: dict) -> list[dict]:
@@ -58,7 +58,7 @@ def evaluate_manual_box(cases: list[Case], first: list[dict], profiles: dict) ->
         prof = profiles[c.tags.get("profile", c.theme)]
         r = recognize(c.image, prof, box=c.scene.box)
         gt = c.scene.labels
-        out.append(dict(id=c.id, group=c.group + "+manual_box", theme=c.theme, tags=c.tags, expect="board", status=r.status,
+        out.append(dict(id=c.id, group=c.group + "+manual_box", theme=c.theme, tags=c.tags, expect=c.expect, status=r.status,
                         reason=r.reason, seconds=r.seconds, orientation=r.orientation, ori_info=r.orientation_info,
                         gt_orientation=c.scene.orientation,
                         cells=[(gt[i], s["label"], s["reason"], i in c.scene.occluded) for i, s in enumerate(r.squares)]))
@@ -108,6 +108,8 @@ def summarize(recs: list[dict]) -> dict:
                 wrong = True
                 per_piece[gt]["confident_wrong"] += 1
                 cw_list.append((r["id"], gt, pred, reason))
+        if r["status"] == "ok" and r["expect"] == "reject":
+            boards["ACCEPTED_DESPITE_OVERLAY"] += 1   # có quân kéo/popup/mũi tên/che mà bàn cờ vẫn được chấp nhận
         if r["status"] == "ok":
             boards["ok_exact" if not wrong else "ok_WRONG"] += 1
         elif r["status"] == "rejected":
@@ -160,14 +162,15 @@ def report_md(title: str, label: str, recs: list[dict]) -> str:
             f"- **Sai-mà-tự-tin (ô): {s['confident_wrong']}** / {s['n_cells']} ô đã đọc (mục tiêu 0)",
             f"- Ô đúng: {s['cells_correct']} ({100*s['cells_correct']/max(1,s['n_cells']):.2f}%); uncertain: {s['cells_uncertain']} ({100*s['cells_uncertain']/max(1,s['n_cells']):.2f}%)",
             f"- Ô bị che >=30% ({s['occluded_cells']} ô) mà vẫn trả nhãn tự tin: **{s['occluded_but_confident']}** (mục tiêu 0)",
+            f"- **Bàn cờ được chấp nhận dù ảnh có quân kéo/popup/mũi tên/che: {s['boards'].get('ACCEPTED_DESPITE_OVERLAY', 0)}** (mục tiêu 0)",
             f"- Toàn bàn: {s['boards']}", f"- Hướng bàn cờ (trên ảnh có lưới): {s['orientation']}",
             f"- Sai số lưới (px): {s['grid_err_px']}", f"- Thời gian/ảnh (s): {s['time']}", "",
             f"- Nguyên nhân uncertain: {s['uncertain_causes']}", f"- Danh sách sai-mà-tự-tin: {s['confident_wrong_list']}", ""]
-    out += ["## Theo nhóm", "", "| nhóm | ảnh | ô sai-tự-tin | ô uncertain | ô đúng | toàn bàn ok-đúng | toàn bàn flagged | reject (>16 ô) | ok-SAI | neg_false_accept | hướng đúng/unknown/SAI |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    out += ["## Theo nhóm", "", "| nhóm | ảnh | ô sai-tự-tin | ô uncertain | ô đúng | toàn bàn ok-đúng | toàn bàn flagged | reject (>16 ô) | ok-SAI | ĐƯỢC CHẤP NHẬN dù có che/kéo | neg_false_accept | hướng đúng/unknown/SAI |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for g in groups:
         sg = summarize([r for r in recs if r["group"] == g])
         b, o = sg["boards"], sg["orientation"]
-        out.append(f"| {g}{' (GIỚI HẠN THÔNG TIN, ngoài gate)' if g.split('+')[0] in GATE_EXCLUDE else ''} | {sg['n_images']} | {sg['confident_wrong']} | {sg['cells_uncertain']} | {sg['cells_correct']} | {b.get('ok_exact',0)} | {b.get('flagged_uncertain',0)} | {b.get('rejected_too_many_flagged',0)} | {b.get('ok_WRONG',0)} | {b.get('neg_FALSE_ACCEPT',0)} | {o.get('correct',0)}/{o.get('unknown',0)}/{o.get('WRONG',0)} |")
+        out.append(f"| {g}{' (GIỚI HẠN THÔNG TIN, ngoài gate)' if g.split('+')[0] in GATE_EXCLUDE else ''} | {sg['n_images']} | {sg['confident_wrong']} | {sg['cells_uncertain']} | {sg['cells_correct']} | {b.get('ok_exact',0)} | {b.get('flagged_uncertain',0)} | {b.get('rejected_too_many_flagged',0)} | {b.get('ok_WRONG',0)} | {b.get('ACCEPTED_DESPITE_OVERLAY',0)} | {b.get('neg_FALSE_ACCEPT',0)} | {o.get('correct',0)}/{o.get('unknown',0)}/{o.get('WRONG',0)} |")
     out += ["", "## Confusion matrix ô (hàng=GT, cột=dự đoán; ảnh gate)", "", md_confusion(s["confusion"]), "", "## Theo loại quân", "", md_per_piece(s["per_piece"]), ""]
     # theo nhóm điều kiện: lưới + small cell
     sm = [r for r in recs if r["group"] == "small_cell"]
@@ -217,10 +220,12 @@ def profile_reuse(themes):
     return rows
 
 
-SPLITS = {   # seed khác nhau; "dev" dùng để chỉnh logic/ngưỡng; "holdout" chỉ chạy MỘT lần sau --freeze
+SPLITS = {   # seed khác nhau; "dev" dùng để chỉnh logic/ngưỡng; mỗi holdout chỉ chạy MỘT lần sau --freeze
     "dev": dict(seed=101, n_std=24),
-    "holdout": dict(seed=9001, n_std=24),
+    "holdout1": dict(seed=9001, n_std=24),   # ĐÃ CHẠY (kết quả results/holdout1_*; lộ lỗi -> logic đổi -> holdout1 không còn hợp lệ cho logic mới)
+    "holdout2": dict(seed=9002, n_std=24),   # holdout cho logic m0-0.3
 }
+CURRENT_HOLDOUT = "holdout2"
 CROSS_SEED = 303
 LOGIC_FILES = ["config.py", "geometry.py", "classify.py", "profile.py", "orientation.py", "recognize.py", "placement.py",
                "dataset.py", "render.py", "sprites.py", "bench.py"]
@@ -287,25 +292,25 @@ def main(argv=None):
         import subprocess
         sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         lock = dict(logic_sha256=logic_hash(), thresholds_version=C.THRESHOLDS_VERSION, git_head_at_freeze=sha,
-                    holdout_seed=SPLITS["holdout"]["seed"], note="Logic khóa. Holdout chưa từng được chạy trước thời điểm này.")
-        if (out / "holdout_result.json").exists():
-            sys.exit("Đã có holdout_result.json: không được freeze lại sau khi holdout đã chạy.")
+                    holdout=CURRENT_HOLDOUT, holdout_seed=SPLITS[CURRENT_HOLDOUT]["seed"], note="Logic khóa. Holdout chưa từng được chạy trước thời điểm này.")
+        if (out / f"{CURRENT_HOLDOUT}_result.json").exists():
+            sys.exit(f"Đã có {CURRENT_HOLDOUT}_result.json: không được freeze lại sau khi holdout đã chạy.")
         (out / "LOCK.json").write_text(json.dumps(lock, indent=1), encoding="utf-8")
         print("LOCK:", lock)
     if a.holdout:
         lockp = out / "LOCK.json"
         if not lockp.exists():
             sys.exit("Chưa --freeze: không được chạy holdout.")
-        if (out / "holdout_result.json").exists():
-            sys.exit("Holdout đã chạy một lần (holdout_result.json tồn tại). Không chạy lại để chỉnh logic.")
+        if (out / f"{CURRENT_HOLDOUT}_result.json").exists():
+            sys.exit(f"Holdout đã chạy một lần ({CURRENT_HOLDOUT}_result.json tồn tại). Không chạy lại để chỉnh logic.")
         lock = json.loads(lockp.read_text())
         if lock["logic_sha256"] != logic_hash():
             sys.exit("Mã nguồn logic đã đổi sau --freeze: holdout không còn hợp lệ. Freeze lại (sẽ cần holdout seed mới).")
         profiles = {n: Profile.load(str(out / f"profile_{n}.npz")) for n in R.THEMES}
-        recs = run_split("holdout", profiles)
-        (out / "holdout_report.md").write_text(report_md("Benchmark TỔNG HỢP — HOLDOUT (seed mới, chạy một lần sau freeze)", "SYNTHETIC / HOLDOUT-FRESH-SEEDS — KHÔNG độc lập với tác giả bộ sinh (xem REPORT §Holdout)", recs), encoding="utf-8")
-        (out / "holdout_result.json").write_text(json.dumps(dict(lock=lock, summary=summarize([r for r in recs if r["group"].split("+")[0] not in GATE_EXCLUDE])), indent=1, default=str), encoding="utf-8")
-        print((out / "holdout_report.md").read_text(encoding="utf-8")[:2500])
+        recs = run_split(CURRENT_HOLDOUT, profiles)
+        (out / f"{CURRENT_HOLDOUT}_report.md").write_text(report_md(f"Benchmark TỔNG HỢP — {CURRENT_HOLDOUT.upper()} (seed mới, chạy một lần sau freeze)", "SYNTHETIC / HOLDOUT-FRESH-SEEDS — KHÔNG độc lập với tác giả bộ sinh (xem REPORT §Holdout)", recs), encoding="utf-8")
+        (out / f"{CURRENT_HOLDOUT}_result.json").write_text(json.dumps(dict(lock=lock, summary=summarize([r for r in recs if r["group"].split("+")[0] not in GATE_EXCLUDE])), indent=1, default=str), encoding="utf-8")
+        print((out / f"{CURRENT_HOLDOUT}_report.md").read_text(encoding="utf-8")[:2500])
     if a.manifest:
         from .real import run_manifest
         run_manifest(Path(a.manifest), out)

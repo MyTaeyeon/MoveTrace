@@ -62,7 +62,51 @@ def _tint_match(bg: np.ndarray, tints: dict | None) -> np.ndarray:
     return ok
 
 
-def analyze(cells: np.ndarray, expected: np.ndarray, tints: dict | None = None) -> dict:
+def _cblock(k: int) -> np.ndarray:
+    m = np.zeros((N, N), bool)
+    ys = slice(0, C.CORNER) if k in (0, 1) else slice(N - C.CORNER, N)
+    xs = slice(0, C.CORNER) if k in (0, 2) else slice(N - C.CORNER, N)
+    m[ys, xs] = True
+    return m
+
+
+def _dilate2d(m: np.ndarray, r: int) -> np.ndarray:
+    p = np.pad(m, r)
+    out = np.zeros_like(m)
+    h, w = m.shape
+    for dy in range(2 * r + 1):
+        for dx in range(2 * r + 1):
+            out |= p[dy:dy + h, dx:dx + w]
+    return out
+
+
+def label_zone_mask(labels: dict | None) -> np.ndarray:
+    """(64,N,N): vùng ĐƯỢC PHÉP có mực nhãn tọa độ = vết (footprint) của glyph kỳ vọng, KHÔNG phải cả khối góc.
+    Ô cột trái: số hạng (8-r) hoặc (r+1) tùy hướng (hai giả thuyết); ô hàng dưới: chữ cái cột c hoặc 7-c.
+    Vết = glyph đã học (hiệu chuẩn) giãn GLYPH_FOOTPRINT_PX; mực lạ ngoài vết (vd quân kéo ở đỉnh lưới) vẫn bị đếm."""
+    z = np.zeros((64, N, N), bool)
+    if not labels:
+        return z
+    gl = labels["glyphs"]
+
+    def put(i, k, glyph_keys):
+        blk = _cblock(k)
+        ys, xs = np.where(blk)
+        y0, x0 = ys.min(), xs.min()
+        for key in glyph_keys:
+            fp = _dilate2d(gl[key] > C.GLYPH_INK_MIN, C.GLYPH_FOOTPRINT_PX)
+            z[i, y0:y0 + fp.shape[0], x0:x0 + fp.shape[1]] |= fp
+
+    for i in range(64):
+        r, c = divmod(i, 8)
+        if c == 0:
+            put(i, labels["rank_corner"], {str(8 - r), str(r + 1)})
+        if r == 7:
+            put(i, labels["file_corner"], {"abcdefgh"[c], "abcdefgh"[7 - c]})
+    return z
+
+
+def analyze(cells: np.ndarray, expected: np.ndarray, tints: dict | None = None, labels: dict | None = None) -> dict:
     """cells (64,N,N,3); expected (64,3) màu ô kỳ vọng theo parity; tints: highlight đã học (hoặc None)."""
     ringpix = cells[:, _ring, :]
     bg = np.median(ringpix, axis=1)
@@ -81,7 +125,7 @@ def analyze(cells: np.ndarray, expected: np.ndarray, tints: dict | None = None) 
     near = sil
     for _ in range(3):
         near = _dil(near)
-    extra = (mask & ~near & ~_corner[None]).reshape(64, -1).sum(1) / (N * N)
+    extra = (mask & ~near & ~label_zone_mask(labels)).reshape(64, -1).sum(1) / (N * N)
     # silhouette 24x24 (khối 2x2)
     s24 = sil.reshape(64, N // 2, 2, N // 2, 2).mean((2, 4)) >= 0.5
     # màu nội thất: erode 3 lần

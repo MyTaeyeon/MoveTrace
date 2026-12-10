@@ -60,7 +60,7 @@ def recognize(data, profile: Profile, box: tuple | None = None) -> Reading:
     if grid.cell < C.MIN_CELL_PX:
         return Reading("too_small", f"cell={grid.cell:.1f}px < {C.MIN_CELL_PX}", grid, seconds=time.perf_counter() - t0)
     cells = extract_cells(img, grid.x0, grid.y0, grid.cell)
-    a = analyze(cells, _expected_colors(profile.c_light, profile.c_dark), profile.tints)
+    a = analyze(cells, _expected_colors(profile.c_light, profile.c_dark), profile.tints, profile.labels)
     sq = decide(a, profile)
     _downgrade_near_overlay(sq)
     ori, info = detect(cells, a["bg"], profile, a["near"])

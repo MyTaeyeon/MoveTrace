@@ -76,6 +76,42 @@ def test_dragged_piece_positions_are_rejected(th, profiles):
             _assert_rejected(r_, sc, f"{label} {fx:.2f},{fy:.2f} box={box is not None}")
 
 
+@pytest.mark.parametrize("th", THEMES, ids=lambda t: t.name)
+@pytest.mark.parametrize("scale", [1.0, 1.1])
+def test_dragged_piece_at_grid_vertex_is_rejected(th, scale, profiles):
+    """Hồi quy từ holdout1: quân kéo nằm đúng đỉnh lưới (giữa 4 ô) từng lọt vào khối góc ô và bị chấp nhận."""
+    pl = _pl(14)
+    drag_sq = list(pl)[1]
+    for vc, vr, dx, dy in ((4, 3, 0.03, -0.08), (6, 5, 0.01, -0.08), (2, 2, -0.03, 0.02), (5, 6, 0.0, 0.0), (3, 4, 0.04, -0.04), (7, 1, 0.02, 0.03)):
+        sc = _drag_scene(th, pl, "white_bottom", drag_sq, vc + dx, vr + dy, scale)
+        for box in (None, sc.box):
+            r = recognize(sc.image, profiles[th.name], box=box)
+            if r.status == "no_board":
+                continue
+            _assert_rejected(r, sc, f"vertex {vc},{vr} {dx},{dy} s{scale} box={box is not None}")
+
+
+@pytest.mark.parametrize("th", THEMES, ids=lambda t: t.name)
+def test_dragged_piece_on_label_zones_is_rejected(th, profiles):
+    """Vùng nhãn tọa độ không phải điểm mù: quân kéo chạm mép trái/mép dưới bàn cờ vẫn bị phát hiện."""
+    pl = _pl(15)
+    drag_sq = list(pl)[2]
+    for fx, fy in ((0.05, 3.0), (0.1, 5.4), (0.0, 1.5), (2.0, 7.95), (4.6, 7.92), (6.0, 8.0)):
+        for scale in (1.0, 1.1):
+            sc = _drag_scene(th, pl, "white_bottom", drag_sq, fx, fy, scale)
+            r = recognize(sc.image, profiles[th.name], box=sc.box)
+            _assert_rejected(r, sc, f"label-zone {fx},{fy} s{scale}")
+
+
+def test_label_zone_exclusion_is_only_the_glyph_footprint(profiles):
+    from m0spike.classify import label_zone_mask
+    z = label_zone_mask(profiles[THEMES[0].name].labels)
+    block = C.CORNER * C.CORNER
+    assert z[0].sum() > 0 and z[9].sum() == 0 and z[63].sum() > 0     # ô giữa bàn cờ: không có vùng nhãn
+    assert all(z[i].sum() < 0.5 * block for i in (0, 8, 16, 57, 63))   # mỗi vùng chỉ là vết glyph, không phải cả khối góc
+    assert z[56].sum() < 1.0 * block                                  # ô (7,0) có hai vùng
+
+
 def test_translucent_dragged_piece_is_rejected(profiles):
     th = THEMES[0]
     pl = _pl(12)
@@ -339,8 +375,9 @@ def test_in_scope_images_still_accepted(profiles):
 
 def test_thresholds_are_pinned():
     """Đổi ngưỡng phải có chủ ý: sửa test này cùng THRESHOLDS_VERSION và giải thích trong REPORT."""
-    assert C.THRESHOLDS_VERSION == "m0-0.2"
+    assert C.THRESHOLDS_VERSION == "m0-0.3"
     assert (C.GEOM_CENTROID_PX, C.GEOM_SCALE_TOL, C.EXTENT_Q, C.MAX_FLAGGED) == (2.0, 0.075, 0.03, 16)
+    assert (C.GLYPH_INK_MIN, C.GLYPH_FOOTPRINT_PX, C.EXTRA_INK_MAX) == (0.12, 2, 0.012)
     assert (C.TAU_IOU, C.TAU_MARGIN, C.TAU_COLOR, C.BG_TOL) == (0.80, 0.06, 0.50, 26)
     assert not hasattr(C, "TINT_MAX_DIST")   # không còn chấp nhận nền lệch màu theo khoảng cách
 
@@ -348,8 +385,9 @@ def test_thresholds_are_pinned():
 # ---------------- split / holdout
 def test_splits_are_distinct_and_seeded():
     s = bench.SPLITS
-    assert s["dev"]["seed"] != s["holdout"]["seed"]
-    a, b = make_cases(s["dev"]["seed"], 2, "dev"), make_cases(s["holdout"]["seed"], 2, "dev")
+    assert len({v["seed"] for v in s.values()}) == len(s)   # dev, holdout1 (đã dùng), holdout2: seed đôi một khác nhau
+    assert bench.CURRENT_HOLDOUT in s and bench.CURRENT_HOLDOUT != "holdout1"
+    a, b = make_cases(s["dev"]["seed"], 2, "dev"), make_cases(s[bench.CURRENT_HOLDOUT]["seed"], 2, "dev")
     assert len(a) == len(b)
     assert any(not np.array_equal(np.asarray(x.image), np.asarray(y.image)) for x, y in zip(a, b))
     c, d = make_cases(s["dev"]["seed"], 2, "dev"), make_cases(s["dev"]["seed"], 2, "dev")
@@ -363,7 +401,7 @@ def test_holdout_requires_freeze_and_runs_once(tmp_path):
     with pytest.raises(SystemExit, match="đã đổi"):
         bench.main(["--holdout", "--out", str(tmp_path)])
     (tmp_path / "LOCK.json").write_text(json.dumps(dict(logic_sha256=bench.logic_hash())))
-    (tmp_path / "holdout_result.json").write_text("{}")
+    (tmp_path / f"{bench.CURRENT_HOLDOUT}_result.json").write_text("{}")
     with pytest.raises(SystemExit, match="một lần"):
         bench.main(["--holdout", "--out", str(tmp_path)])
     with pytest.raises(SystemExit):   # không được freeze lại sau khi holdout đã chạy
@@ -373,3 +411,30 @@ def test_holdout_requires_freeze_and_runs_once(tmp_path):
 def test_logic_hash_changes_with_logic():
     h = bench.logic_hash()
     assert len(h) == 64 and h == bench.logic_hash()
+
+
+def test_summary_counts_accepted_despite_overlay():
+    rec = dict(id="x", group="drag_random", theme="t", tags={}, expect="reject", status="ok", reason="", seconds=0.1,
+               orientation="white_bottom", gt_orientation="white_bottom", cells=[("empty", "empty", "", False)] * 64)
+    s = bench.summarize([rec])
+    assert s["boards"].get("ACCEPTED_DESPITE_OVERLAY") == 1 and s["confident_wrong"] == 0
+    assert bench.summarize([dict(rec, status="uncertain")])["boards"].get("ACCEPTED_DESPITE_OVERLAY", 0) == 0
+
+
+def test_real_manifest_without_enough_images_is_blocked_not_faked(tmp_path):
+    """Không đủ ảnh thật -> báo BLOCKED ON PO DATA, không tạo dữ liệu giả."""
+    from m0spike.real import run_manifest
+    th = THEMES[0]
+    R.render_scene(R.START, th, "white_bottom", 80, True, margins=(20, 30, 20, 30)).image.save(tmp_path / "cal.png")
+    R.render_scene(R.START, th, "white_bottom", 80, True, highlights=("g1", "f3"), margins=(20, 30, 20, 30)).image.save(tmp_path / "hl.png")
+    R.render_scene(R.START, th, "white_bottom", 72, True).image.save(tmp_path / "x.png")
+    man = {"images": [
+        {"image": "cal.png", "role": "calibration", "theme": "t"},
+        {"image": "hl.png", "role": "highlight_calibration", "theme": "t"},
+        {"image": "x.png", "role": "eval", "theme": "t", "placement": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", "orientation": "white_bottom", "group": "g"}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(man))
+    out = tmp_path / "out"
+    out.mkdir()
+    run_manifest(tmp_path / "manifest.json", out)
+    rep = (out / "real_report.md").read_text(encoding="utf-8")
+    assert "BLOCKED ON PO DATA" in rep and "REAL" in rep and "SYNTHETIC" not in rep.split("BLOCKED")[1][:400]
