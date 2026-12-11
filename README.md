@@ -137,6 +137,43 @@ lỗi trả mã + thông báo, không stack trace. API: `GET /api/config`, `POST
 không tải gì), `POST /api/recognize` (raw `image/*`; 202 + bắt đầu chuẩn bị model nếu chưa sẵn sàng, 200 + kết quả chuẩn hóa),
 `POST /api/check` (chẩn đoán), `POST /api/fen` (FEN khi mọi điều kiện + xác nhận đạt).
 
+## Desktop app (`movetrace-desktop`, Windows-first, PySide6/Qt 6)
+Cửa sổ native hiển thị đúng Web UI ở trên (nhúng QtWebEngine, server nội bộ 127.0.0.1 cổng ngẫu nhiên — không cần mở trình duyệt),
+kèm khay hệ thống và mascot trên desktop. Thiết kế: `docs/desktop-design.md`.
+
+- Hệ điều hành mục tiêu: Windows 10/11 64-bit. **Chưa smoke test trên Windows thật** (mới kiểm trên Linux, Qt offscreen).
+- Yêu cầu: Python 3.12+, PySide6 ≥ 6.8 (đã kiểm 6.12.1, gồm QtWebEngine), extra `[vision]` để nhận diện ảnh.
+
+```bash
+pip install -e ".[desktop,vision]"
+movetrace-desktop                 # hoặc: python -m movetrace.desktop
+movetrace-desktop --no-mascot     # không hiện mascot lần này (không đổi cài đặt)
+movetrace-desktop --minimized     # khởi động ẩn xuống khay
+movetrace-desktop --self-test 30 --self-test-report report.json   # khởi động, chờ giao diện tải, ghi báo cáo, thoát (0 = đạt)
+```
+- **Khay hệ thống:** Hiện/Ẩn cửa sổ MoveTrace · Hiện/Ẩn mascot · Cài đặt mascot… · Thoát (thoát hẳn, dừng server nội bộ).
+- **Đóng cửa sổ:** mặc định ẩn cửa sổ, app vẫn chạy ở khay/mascot (đổi thành "Thoát MoveTrace" trong Cài đặt mascot); nếu không
+  có khay và mascot đang ẩn thì đóng cửa sổ = thoát. Menu *MoveTrace → Thoát MoveTrace* (Ctrl+Q) luôn thoát.
+- **Mascot:** kéo để di chuyển (vị trí được nhớ); nhấp để mở/đóng panel (Mở MoveTrace, Ẩn mascot, Đóng + thông điệp trạng thái
+  lấy từ sự kiện thật: đang nhận diện, có N cảnh báo, đã tạo FEN, lỗi…). Panel **không** phải trợ lý AI.
+- **Tắt mascot:** khay → "Ẩn mascot", hoặc panel → "Ẩn mascot", hoặc Cài đặt mascot → bỏ chọn "Hiện mascot" (được lưu);
+  `--no-mascot` cho một lần chạy.
+- Cài đặt lưu bằng QSettings (Windows: `HKCU\Software\MoveTrace\MoveTrace Desktop`): bật/tắt mascot, mascot đã chọn, vị trí,
+  hành vi khi đóng. Không lưu ảnh/FEN. Hỏng/cũ → mặc định.
+- Mascot hiện có: "Tốt MoveTrace" — tác phẩm gốc của dự án (`tools/make_mascot_assets.py`). Không dùng ảnh/runtime Shimeji
+  (xem `THIRD_PARTY_NOTICES.md`).
+- Linux/container: QtWebEngine cần thư viện hệ thống (libEGL, libnss3…); chạy bằng root cần `QTWEBENGINE_DISABLE_SANDBOX=1`.
+
+### Đóng gói (PyInstaller)
+```bash
+pip install -e ".[desktop,vision,package]"
+pyinstaller --noconfirm --clean packaging/movetrace-desktop.spec     # -> dist/MoveTrace/MoveTrace(.exe), onedir
+dist/MoveTrace/MoveTrace --self-test 40 --self-test-report report.json
+```
+Chỉ mascot đã xác minh quyền được đóng gói. Model chessimg2pos và Stockfish **không** được đóng gói. Đã build và chạy self-test
+trên Linux; **chưa** build/chạy trên Windows, **chưa có installer** (việc còn lại: build trên Windows, ký số, Inno Setup/MSI,
+shortcut Start Menu, gỡ cài đặt xoá khoá registry tuỳ chọn).
+
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
@@ -144,7 +181,9 @@ pytest -m integration     # integration test, cần Stockfish thật
 # test UI cần [vision]; nhận diện dùng backend GIẢ (không cần model/mạng). Test trình duyệt thật cần node + playwright
 # (đặt MOVETRACE_NODE_MODULES=<thư mục node_modules chứa playwright>), thiếu thì tự bỏ qua
 pytest -m model           # chạy model chessimg2pos thật (tải ~170 MB nếu chưa có cache)
+# test desktop (tests/desktop) cần [desktop]; thiếu PySide6 thì tự bỏ qua; chạy headless (QT_QPA_PLATFORM=offscreen tự đặt)
+pytest tests/desktop
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`).
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`) · `desktop/` (app desktop PySide6: `app.py`, `main_window.py`, `tray.py`, `settings.py`, `backend.py`, `mascot/`) · `packaging/` (PyInstaller) · `tools/make_mascot_assets.py`.
