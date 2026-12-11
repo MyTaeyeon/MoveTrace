@@ -10,6 +10,7 @@ API (JSON):
   POST /api/check      -> JSON {cells, orientation, metadata, sources, board_reviewed}; chẩn đoán, không trả FEN
   POST /api/fen        -> như /api/check nhưng trả FEN khi mọi điều kiện + xác nhận của người dùng đạt (không âm thầm sửa)
 Ảnh không được lưu; không gọi Engine/Explanation.
+``UIServer(observer=...)`` (tùy chọn) cho phép app desktop quan sát request/phản hồi; mặc định None, hành vi không đổi.
 """
 from __future__ import annotations
 
@@ -35,12 +36,25 @@ _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'
 class UIServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int = 0, model=None):
+    def __init__(self, port: int = 0, model=None, observer=None):
         super().__init__((HOST, port), _Handler)
         if model is None:
             from .recognition import ModelManager  # không import chessimg2pos/onnxruntime ở đây (nạp muộn)
             model = ModelManager()
         self.model = model
+        # observer (tùy chọn, dùng bởi movetrace.desktop): callable(dict) nhận {"phase", "method", "path", "status", "body"}:
+        # "start" khi một POST đã qua kiểm Host/Origin và có route; "end" ngay trước khi gửi mỗi phản hồi JSON
+        # (body = đúng dict sẽ gửi). Chỉ quan sát: không đổi phản hồi; lỗi của observer bị bỏ qua. None = như cũ.
+        self.observer = observer
+
+    def notify(self, event: dict) -> None:
+        obs = self.observer
+        if obs is None:
+            return
+        try:
+            obs(event)
+        except Exception:  # observer không bao giờ được làm hỏng request
+            pass
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -79,6 +93,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, status: int, obj: dict, close: bool = False):
+        self.server.notify({"phase": "end", "method": self.command, "path": urlsplit(self.path).path,
+                            "status": status, "body": obj})
         self._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8",
                    {"Connection": "close"} if close else None)
         if close:
@@ -119,9 +135,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(403, "forbidden_origin", "Host/Origin không hợp lệ.", close=True)
         routes = {"/api/image": self._post_image, "/api/recognize": self._post_recognize,
                   "/api/check": lambda: self._post_fen(False), "/api/fen": lambda: self._post_fen(True)}
-        handler = routes.get(urlsplit(self.path).path)
+        path = urlsplit(self.path).path
+        handler = routes.get(path)
         if handler is None:
             return self._error(404, "not_found", "Không tìm thấy.", close=True)
+        self.server.notify({"phase": "start", "method": "POST", "path": path, "status": None, "body": None})
         handler()
 
     # ---- đọc body ----
