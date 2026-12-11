@@ -1,0 +1,9 @@
+# Cài đặt đầy đủ (chạy ở thư mục gốc của repo):  python -m pip install -r requirements.txt
+# Danh sách thư viện chính nằm trong pyproject.toml.
+-e .[dev,vision]
+
+# LỖI ĐÃ GẶP (Windows 11, Python 3.12): bản onnxruntime mới nhất (1.32.0) làm Python bị sập
+# ("Windows fatal exception: access violation") ngay khi import. CHƯA RÕ NGUYÊN NHÂN.
+# Tạm thời ghim 1.20.1 (đã import được trên máy gặp lỗi). Chỉ áp dụng cho Windows.
+# Lưu ý: 1.20.1 không có bản cho Python 3.14.
+onnxruntime==1.20.1; sys_platform == "win32"
