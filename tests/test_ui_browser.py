@@ -81,5 +81,5 @@ def test_recognition_to_fen_browser_flows(tmp_path):
         srv.server_close()
     assert p.returncode == 0, p.stdout + p.stderr
     assert "FAIL" not in p.stdout
-    assert p.stdout.count("ok   ") >= 58
+    assert p.stdout.count("ok   ") >= 96
     assert be.download_calls == 2 and srv.model.prepare_count == 2

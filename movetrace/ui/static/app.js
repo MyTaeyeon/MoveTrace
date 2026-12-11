@@ -20,7 +20,7 @@
   const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
   const glyph = (ch) => (ch === '.' ? '' : GLYPH[ch.toLowerCase()] + '︎');
 
-  function status(text, cls) { msg.textContent = text; msg.className = cls; }
+  function status(text, cls) { msg.textContent = text; msg.className = cls; renderFlow(); }
   const fmtMB = (n) => (n / 1024 / 1024).toFixed(1) + ' MB';
 
   // ====================== Trạng thái bàn cờ / metadata ======================
@@ -32,6 +32,9 @@
     sources: { side: 'default_assumption', castling: 'default_assumption', en_passant: 'default_assumption',
                halfmove: 'default_assumption', fullmove: 'default_assumption' },
     selected: null, chk: null, chkPending: false,
+    recPhase: 'idle',        // idle | model | recognizing | ok | warning | failed
+    fenFail: false,          // lần "Tạo FEN" gần nhất bị từ chối
+    imageLabel: null,
   };
   let recSeq = 0, chkSeq = 0, chkTimer = null, pollTimer = null;
 
@@ -48,6 +51,7 @@
     img.src = objectUrl;
     currentBlob = blob;
     meta.textContent = `${label} · ${info.width}×${info.height} · ${info.format} · ${fmtMB(info.size_bytes)}`;
+    S.imageLabel = label;
     empty.hidden = true; preview.hidden = false;
     $('recognize').disabled = false;
     dropRecognition(true);
@@ -56,7 +60,7 @@
   function clearImage(announce) {
     seq++;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = null; currentBlob = null; img.removeAttribute('src');
+    objectUrl = null; currentBlob = null; S.imageLabel = null; img.removeAttribute('src');
     preview.hidden = true; empty.hidden = false; zone.classList.remove('busy');
     $('recognize').disabled = true;
     dropRecognition(true);
@@ -84,7 +88,7 @@
       }
       const label = source === 'clipboard' ? 'Clipboard' : (name || 'Ảnh');
       showImage(blob, data.image, label);
-      status(`Đã nhập ảnh từ ${source === 'clipboard' ? 'Clipboard' : 'file'}. Bấm "Nhận diện bàn cờ" để nhận diện (model bên thứ ba).`, 'ok');
+      status(`Đã nhập ảnh từ ${source === 'clipboard' ? 'Clipboard' : 'file'}. Chưa nhận diện — sang Bước 2 và bấm "Nhận diện bàn cờ".`, 'ok');
     } catch (e) {
       if (my === seq) status('Không kết nối được máy chủ local. Kiểm tra movetrace-ui còn chạy.', 'error');
     } finally {
@@ -138,6 +142,31 @@
     loading: 'Đang nạp model nhận diện…',
   };
   function recState(state, text) { recPanel.hidden = false; recBox.dataset.state = state; recBox.textContent = text; }
+  function setPhase(p) { S.recPhase = p; renderFlow(); }
+  // Tiêu đề dễ hiểu cho mã lỗi của server (thông báo chi tiết của server đã là tiếng Việt, không có stack trace).
+  const ERROR_TITLE = {
+    network_error: 'Không tải được model (mất mạng hoặc không kết nối được GitHub)',
+    download_timeout: 'Tải model quá lâu',
+    http_error: 'Máy chủ tải model báo lỗi',
+    hash_mismatch: 'File model tải về bị lỗi (sai mã kiểm tra)',
+    bad_archive: 'File model tải về bị lỗi',
+    download_failed: 'Không tải được model',
+    disk_full: 'Không đủ dung lượng ổ đĩa cho model',
+    model_load_failed: 'Không nạp được model',
+    runtime_missing: 'Thiếu thành phần chạy model',
+    recognizer_missing: 'Chưa cài thư viện nhận diện',
+    recognizer_version_mismatch: 'Phiên bản thư viện nhận diện không đúng',
+    weights_override_invalid: 'Cấu hình model không hợp lệ',
+    model_prepare_failed: 'Không chuẩn bị được model',
+    model_error: 'Model không xử lý được ảnh này',
+    bad_output: 'Kết quả của model không hợp lệ',
+    upstream_api_changed: 'Thư viện nhận diện trả dữ liệu không đúng định dạng',
+    upstream_contract_violation: 'Thư viện nhận diện tự sửa kết quả nên bị từ chối',
+    decode_failed: 'Không đọc được ảnh',
+    recognition_failed: 'Nhận diện thất bại',
+    server_unreachable: 'Mất kết nối tới máy chủ local',
+  };
+  const errText = (code, message) => `${ERROR_TITLE[code] || 'Không nhận diện được'}. ${message || ''}`.trim();
   function recProgress(model) {
     const box = $('rec-progress'), bar = $('rec-bar'), t = $('rec-progress-text');
     if (!model) { box.hidden = true; return; }
@@ -151,9 +180,26 @@
       t.textContent = `${model.elapsed_s} s`;
     }
   }
+  const WARN_TITLE = {
+    low_confidence: 'Độ tin cậy ô thấp',
+    confidence_missing: 'Không có độ tin cậy',
+    orientation_uncertain: 'Độ tin cậy hướng bàn thấp',
+    orientation_confidence_missing: 'Không có độ tin cậy của hướng bàn',
+    king_count: 'Vua không hợp lệ',
+    pawn_on_back_rank: 'Tốt nằm ở hàng cuối',
+    too_many_pieces: 'Số lượng quân bất thường',
+    empty_board: 'Bàn cờ trống',
+  };
   function renderWarnings(list) {
     const ul = $('rec-warnings'); ul.textContent = '';
-    for (const w of list || []) { const e = document.createElement('li'); e.textContent = '⚠ ' + w.message; e.dataset.code = w.code; ul.appendChild(e); }
+    for (const w of list || []) {
+      const e = document.createElement('li'); e.dataset.code = w.code;
+      const t = document.createElement('strong'); t.textContent = '⚠ ' + (WARN_TITLE[w.code] || 'Cảnh báo') + ': ';
+      e.appendChild(t); e.appendChild(document.createTextNode(w.message));
+      ul.appendChild(e);
+    }
+    $('warn-none').hidden = (list || []).length > 0 || !S.rec;
+    $('warnbox').dataset.count = String((list || []).length);
   }
   function recognizerText(rz) {
     if (!rz) return '';
@@ -172,7 +218,7 @@
 
   function dropRecognition(hideConfirm) {
     recSeq++; clearTimeout(pollTimer);
-    S.rec = null; S.cells = []; S.orig = []; S.orientation = null; S.orientationSource = null;
+    S.rec = null; S.cells = []; S.orig = []; S.orientation = null; S.orientationSource = null; S.fenFail = false;
     S.selected = null; S.chk = null; chkSeq++; clearTimeout(chkTimer);
     recPanel.hidden = true; recBox.dataset.state = 'none'; recBox.textContent = '';
     renderWarnings([]); $('rec-info').textContent = ''; $('rec-progress').hidden = true;
@@ -182,6 +228,7 @@
     if (hideConfirm) $('redo-confirm').hidden = true;
     resetMeta();
     $('recognize').textContent = 'Nhận diện bàn cờ';
+    setPhase('idle');
   }
 
   const editedCount = () => S.cells.reduce((n, c, i) => n + (c !== S.orig[i] ? 1 : 0), 0);
@@ -232,41 +279,41 @@
     const keepMeta = { meta: { ...S.meta }, sources: { ...S.sources } };
     $('recognize').disabled = true;
     $('editor').hidden = true; $('result').hidden = true; $('overlay').setAttribute('hidden', ''); renderWarnings([]);
-    recState('busy', 'Đang gửi ảnh để nhận diện…'); $('rec-progress').hidden = true;
+    recState('busy', 'Đang gửi ảnh để nhận diện…'); $('rec-progress').hidden = true; setPhase('recognizing');
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const [res, d] = await postRecognize(blob);
         if (my !== recSeq) return;
         if (res.status === 202 && d && d.ok && d.status === 'model_preparing') {
-          recState('busy', MODEL_TEXT[d.model.state] || 'Đang chuẩn bị model…');
+          recState('busy', MODEL_TEXT[d.model.state] || 'Đang chuẩn bị model…'); setPhase('model');
           recProgress(d.model); $('rec-info').textContent = recognizerText(d.model.recognizer);
           const m = await waitModel(my);
           if (my !== recSeq || !m) return;
           $('rec-progress').hidden = true;
           if (m.state !== 'ready') {
             const e = m.error || {};
-            recState('error', `Model chưa sẵn sàng nên không có kết quả nhận diện. ${e.message || ''} Bấm "Thử lại" để thử lại.`);
+            recState('error', errText(e.code, e.message) + ' Chưa có kết quả nhận diện. Bấm "Thử lại" để thử lại.');
             recBox.dataset.code = e.code || '';
-            $('recognize').textContent = 'Thử lại';
+            $('recognize').textContent = 'Thử lại'; setPhase('failed');
             return;
           }
-          recState('busy', 'Đang nhận diện bàn cờ…');
+          recState('busy', 'Đang nhận diện bàn cờ…'); setPhase('recognizing');
           continue; // model sẵn sàng: gửi lại ảnh (ảnh chỉ nằm trong bộ nhớ trình duyệt)
         }
         if (!res.ok || !d || !d.ok) {
           const code = d && d.error && d.error.code;
           const m = (d && d.error && d.error.message) || `Lỗi máy chủ (${res.status}).`;
-          recState('error', 'Nhận diện thất bại, không có kết quả: ' + m);
+          recState('error', errText(code, m) + ' Không có kết quả. Bấm "Thử lại" hoặc đổi ảnh.');
           recBox.dataset.code = code || '';
-          $('recognize').textContent = 'Thử lại';
+          $('recognize').textContent = 'Thử lại'; setPhase('failed');
           return;
         }
         applyRecognition(d.recognition, keepMeta);
         return;
       }
-      recState('error', 'Model chưa sẵn sàng sau nhiều lần thử. Bấm "Thử lại".');
+      recState('error', 'Model chưa sẵn sàng sau nhiều lần thử. Bấm "Thử lại".'); setPhase('failed');
     } catch (e) {
-      if (my === recSeq) recState('error', 'Không kết nối được máy chủ local. Kiểm tra movetrace-ui còn chạy.');
+      if (my === recSeq) { recState('error', errText('server_unreachable', 'Kiểm tra movetrace-ui còn chạy rồi bấm "Thử lại".')); recBox.dataset.code = 'server_unreachable'; $('recognize').textContent = 'Thử lại'; setPhase('failed'); }
     } finally {
       if (my === recSeq) $('recognize').disabled = !currentBlob;
     }
@@ -281,7 +328,9 @@
     showOverlay(r);
     if (r.status === 'no_board') {
       S.cells = []; S.orig = [];
-      recState('no_board', 'Không tìm thấy bàn cờ trong ảnh, không có kết quả để chỉnh sửa. ' + (r.reason || ''));
+      recState('no_board', 'Không tìm thấy bàn cờ trong ảnh, không có kết quả để chỉnh sửa. ' + (r.reason || '')
+        + ' Hãy dùng ảnh chụp rõ toàn bộ bàn cờ rồi thử lại.');
+      $('recognize').textContent = 'Thử lại'; setPhase('failed');
       return;
     }
     S.cells = r.cells.split(''); S.orig = r.cells.split('');
@@ -293,10 +342,11 @@
     const conf = r.confidence == null ? 'không có' : r.confidence.toFixed(3);
     const detail = ` Độ tin cậy theo chessimg2pos: ${conf} (xác suất model gán cho ô kém chắc nhất; KHÔNG phải xác suất bàn cờ đúng).`;
     if (r.status === 'ok') {
-      recState('ok', 'Đã nhận diện xong (model bên thứ ba). Đủ 64 ô không chứng minh kết quả đúng — hãy đối chiếu từng ô với ảnh gốc.' + detail);
+      recState('ok', 'Đã nhận diện xong (model bên thứ ba), không có cảnh báo. Đủ 64 ô hay độ tin cậy cao không chứng minh kết quả đúng — hãy đối chiếu từng ô với ảnh gốc ở Bước 3.' + detail);
     } else {
-      recState('warning', `Kết quả nhận diện KHÔNG chắc chắn (${r.warnings.length} cảnh báo) — bắt buộc kiểm tra kỹ và sửa nếu cần.` + detail);
+      recState('warning', `Kết quả nhận diện KHÔNG chắc chắn (${r.warnings.length} cảnh báo, xem Bước 3) — bắt buộc kiểm tra kỹ và sửa nếu cần.` + detail);
     }
+    S.recPhase = r.status === 'ok' ? 'ok' : 'warning';
     renderWarnings(r.warnings);
     $('editor').hidden = false;
     buildBoard(); renderAll(); scheduleCheck();
@@ -324,11 +374,16 @@
         boardEl.appendChild(b);
       }
       const pal = $('palette');
+      const SHORT = { k: 'Vua', q: 'Hậu', r: 'Xe', b: 'Tượng', n: 'Mã', p: 'Tốt' };
+      const rowLabel = (t) => { const e = document.createElement('span'); e.className = 'palrow'; e.textContent = t; pal.appendChild(e); };
       for (const ch of ['.', 'K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p']) {
+        if (ch === 'K') rowLabel('Trắng');
+        if (ch === 'k') rowLabel('Đen');
         const b = document.createElement('button');
         b.type = 'button'; b.dataset.piece = ch; b.className = 'pal ' + (ch === '.' ? 'emptyp' : ch === ch.toUpperCase() ? 'wp' : 'bp');
         b.title = NAMES[ch]; b.setAttribute('aria-label', NAMES[ch]);
-        b.innerHTML = ch === '.' ? '<span class="g">∅</span><span class="l">trống</span>' : `<span class="g">${glyph(ch)}</span><span class="l">${ch}</span>`;
+        b.innerHTML = ch === '.' ? '<span class="g">∅</span><span class="l">Ô trống</span>'
+          : `<span class="g">${glyph(ch)}</span><span class="l">${SHORT[ch.toLowerCase()]}</span>`;
         b.addEventListener('click', () => setCell(ch));
         pal.appendChild(b);
       }
@@ -353,6 +408,7 @@
       b.textContent = glyph(ch);
       b.dataset.piece = ch;
       b.setAttribute('aria-label', `${where(i)}: ${NAMES[ch]}${edited ? ' (bạn đã sửa)' : ''}`);
+      b.title = `${where(i)}: ${NAMES[ch]}${edited ? ` (model đọc: ${NAMES[S.orig[i]]})` : ''}`;
       b.setAttribute('aria-selected', S.selected === i ? 'true' : 'false');
       b.tabIndex = (S.selected === null ? i === 0 : S.selected === i) ? 0 : -1;
     }
@@ -387,9 +443,9 @@
     info.textContent = t;
   }
 
-  function renderAll() { renderBoard(); renderOrientation(); renderCellInfo(); renderMeta(); }
+  function renderAll() { renderBoard(); renderOrientation(); renderCellInfo(); renderMeta(); renderFlow(); }
 
-  function selectCell(i) { S.selected = i; renderBoard(); renderCellInfo(); }
+  function selectCell(i) { S.selected = i; renderBoard(); renderCellInfo(); renderFlow(); }
   function setCell(ch) {
     const i = S.selected;
     if (i === null) return;
@@ -445,10 +501,10 @@
     for (const k of Object.keys(S.sources)) if (S.sources[k] === 'default_assumption') S.sources[k] = 'user_confirmed';
     renderMeta(); scheduleCheck();
   });
-  $('reviewed').addEventListener('change', () => scheduleCheck());
+  $('reviewed').addEventListener('change', () => { renderFlow(); scheduleCheck(); });
 
   // ====================== Kiểm tra / tạo FEN ======================
-  function hideResult() { $('result').hidden = true; $('copy-msg').textContent = ''; }
+  function hideResult() { $('result').hidden = true; $('copy-msg').textContent = ''; renderFlow(); }
   function payload() {
     return {
       cells: S.cells.join(''), orientation: S.orientation, side: S.meta.side, castling: S.meta.castling,
@@ -464,6 +520,7 @@
     return d.result;
   }
   function scheduleCheck() {
+    S.fenFail = false;
     hideResult();
     S.chk = null; S.chkPending = true;
     $('gen').disabled = true;
@@ -478,8 +535,8 @@
       } catch (e) {
         if (my !== chkSeq) return;
         S.chk = null; S.chkPending = false;
-        $('problems').textContent = 'Không kiểm tra được: ' + e.message;
-        $('gen').disabled = true; return;
+        $('problems').textContent = 'Không kiểm tra được (mất kết nối máy chủ local?): ' + e.message;
+        $('gen').disabled = true; renderFlow(); return;
       }
       renderConditions();
     }, 100);
@@ -507,13 +564,49 @@
       [c ? flag('metadata_confirmed') : null, 'Cả 5 trường metadata do bạn nhập/xác nhận (không còn giả định mặc định)'],
     ];
     for (const [ok, t] of items) ul.appendChild(li(S.chkPending ? null : (ok === undefined ? null : ok), t));
-    const pr = $('problems'); pr.textContent = '';
     const probs = (S.chk && S.chk.problems) || [];
-    for (const p of probs) { const d = document.createElement('p'); d.textContent = '✖ ' + p.message; d.dataset.code = p.code; pr.appendChild(d); }
+    renderProblems($('problems'), probs, true);
+    renderProblems($('board-problems'), probs.filter((p) => stepOf(p.code) === 3 && p.code !== 'board_not_reviewed'), false);
+    renderProblems($('meta-problems'), probs.filter((p) => stepOf(p.code) === 4), false);
     $('gen').disabled = !(S.chk && S.chk.ok) || S.chkPending;
     renderCastlingIssues();
     const note = $('ep-note');
     note.textContent = (S.chk && S.chk.en_passant && S.chk.en_passant.note) || '';
+    renderFlow();
+  }
+
+  // ---- lý do + hướng xử lý cho từng vấn đề (mã do fen_builder trả về) ----
+  const BOARD_CODES = ['orientation_unknown', 'uncertain_cells', 'bad_cells', 'board_not_reviewed'];
+  const META_CODES = ['bad_side', 'bad_castling', 'bad_en_passant', 'bad_halfmove', 'bad_fullmove', 'metadata_unconfirmed'];
+  const stepOf = (code) => (BOARD_CODES.includes(code) ? 3 : META_CODES.includes(code) ? 4 : 5);
+  const FIX = {
+    orientation_unknown: 'Chọn “Trắng ở dưới” hoặc “Đen ở dưới” đúng theo ảnh (Bước 3).',
+    uncertain_cells: 'Chọn quân hoặc ô trống cho từng ô còn lại (Bước 3).',
+    bad_cells: 'Nhận diện lại ảnh (Bước 2).',
+    board_not_reviewed: 'Đối chiếu bàn cờ với ảnh rồi tick “Đã đối chiếu…” (Bước 3).',
+    bad_side: 'Chọn bên đi tiếp (Bước 4).',
+    bad_castling: 'Chọn lại các quyền nhập thành (Bước 4).',
+    bad_en_passant: 'Chọn “-” hoặc một ô ở hàng 3/6 (Bước 4).',
+    bad_halfmove: 'Nhập số nguyên từ 0 (Bước 4).',
+    bad_fullmove: 'Nhập số nguyên từ 1 (Bước 4).',
+    metadata_unconfirmed: 'Bấm “Xác nhận” từng trường hoặc “Xác nhận cả 5 giá trị đang hiển thị” (Bước 4).',
+    bad_castling_right: 'Bỏ quyền này ở Bước 4 nếu vua/xe đã rời vị trí, hoặc sửa lại ô vua/xe ở Bước 3 nếu model đọc sai.',
+    position_invalid: 'Kiểm tra lại quân trên bàn (số vua, tốt ở hàng cuối, bên không đi đang bị chiếu…) ở Bước 3, hoặc bên đi tiếp/en passant ở Bước 4.',
+    game_over: 'Thế cờ đã kết thúc (chiếu hết hoặc hòa bí). Kiểm tra lại bàn cờ (Bước 3) và bên đi tiếp (Bước 4).',
+    fen_syntax: 'Kiểm tra lại bàn cờ (Bước 3) và metadata (Bước 4).',
+    validator: 'Kiểm tra lại bàn cờ (Bước 3) và metadata (Bước 4).',
+  };
+  function renderProblems(box, probs, withFix) {
+    box.textContent = '';
+    for (const p of probs) {
+      const d = document.createElement('p'); d.dataset.code = p.code; d.dataset.step = String(stepOf(p.code));
+      d.appendChild(document.createTextNode('✖ ' + p.message));
+      if (withFix && FIX[p.code]) {
+        const f = document.createElement('span'); f.className = 'fix'; f.textContent = ' → Cách xử lý: ' + FIX[p.code];
+        d.appendChild(f);
+      }
+      box.appendChild(d);
+    }
   }
 
   function renderCastlingIssues() {
@@ -545,10 +638,11 @@
       const r = await post('/api/fen', payload());
       if (my !== chkSeq) return;
       S.chk = r; S.chkPending = false;
+      S.fenFail = !r.ok || !r.fen;
       renderConditions();
-      if (!r.ok || !r.fen) { hideResult(); return; }
+      if (S.fenFail) { hideResult(); return; }
       showResult(r);
-    } catch (e) { $('problems').textContent = 'Không tạo được FEN: ' + e.message; }
+    } catch (e) { S.fenFail = true; $('problems').textContent = 'Không tạo được FEN (mất kết nối máy chủ local?): ' + e.message; renderFlow(); }
   });
 
   function showResult(r) {
@@ -576,8 +670,12 @@
     for (const n of r.normalizations || []) ul.appendChild(li(false, n));
     $('history-warning').textContent = '⚠ ' + r.history.note
       + (r.assumed_fields.length ? ` Các trường còn là giả định mặc định: ${r.assumed_fields.join(', ')}.` : '');
+    const ep = r.en_passant && r.en_passant.note;
+    $('result-ep').hidden = !ep;
+    $('result-ep').textContent = ep ? '⚠ En passant đã được chuẩn hóa: ' + ep : '';
     $('result').hidden = false;
     $('copy-msg').textContent = '';
+    renderFlow();
     $('copy').focus();
   }
 
@@ -602,12 +700,70 @@
       }
     }
   });
-  $('back-edit').addEventListener('click', () => { hideResult(); $('board').focus(); $('editor').scrollIntoView({ block: 'start' }); });
+  $('back-edit').addEventListener('click', () => { hideResult(); $('step3').scrollIntoView({ block: 'start' }); $('board').focus({ preventScroll: true }); });
+  $('back-meta').addEventListener('click', () => { hideResult(); $('step4').scrollIntoView({ block: 'start' }); $('side-w').focus({ preventScroll: true }); });
+
+  // ====================== Trạng thái các bước (chỉ hiển thị; không đổi dữ liệu) ======================
+  function badge(n, state, text) {
+    const b = $('badge-' + n); b.dataset.state = state; b.textContent = text;
+    const li = document.querySelector(`#stepper li[data-step="${n}"]`); li.dataset.state = state;
+  }
+  function renderFlow() {
+    const hasImg = !!currentBlob, ph = S.recPhase, board = !!(S.rec && S.cells.length);
+    const edits = board ? editedCount() : 0, reviewed = $('reviewed').checked;
+    const probs = (S.chk && S.chk.problems) || [], codes = probs.map((p) => p.code);
+    const boardIssue = !S.orientation || codes.some((c) => stepOf(c) === 3 && c !== 'board_not_reviewed');
+    const metaBad = codes.some((c) => stepOf(c) === 4 && c !== 'metadata_unconfirmed') || (S.chk && S.chk.castling && codes.includes('bad_castling_right'));
+    const metaUnconfirmed = Object.values(S.sources).some((v) => v === 'default_assumption');
+    const fenBad = S.fenFail || codes.some((c) => stepOf(c) === 5);
+    const resultShown = !$('result').hidden;
+
+    badge(1, hasImg ? 'done' : 'todo', hasImg ? `Đã chọn ảnh: ${S.imageLabel || 'ảnh'}` : 'Chưa có ảnh');
+    const P2 = { idle: ['todo', 'Chưa nhận diện'], model: ['loading', 'Đang tải/nạp model…'], recognizing: ['loading', 'Đang nhận diện…'],
+                 ok: ['done', 'Nhận diện xong'], warning: ['warning', 'Nhận diện xong — có cảnh báo'], failed: ['error', 'Thất bại — có thể thử lại'] };
+    if (!hasImg) badge(2, 'locked', 'Cần ảnh trước');
+    else badge(2, P2[ph][0], P2[ph][1]);
+    $('badge-2').dataset.phase = hasImg ? ph : 'none';
+
+    if (!board) { for (const n of [3, 4, 5]) badge(n, 'locked', 'Chưa tới'); }
+    else {
+      const editing = edits > 0 || S.selected !== null;
+      const ed = editing ? ` · đang chỉnh sửa (${edits} ô đã sửa)` : '';
+      if (reviewed && !boardIssue) badge(3, 'done', 'Đã xác nhận đối chiếu' + ed);
+      else if (!S.orientation) badge(3, 'warning', 'Chưa rõ hướng bàn — hãy chọn' + ed);
+      else badge(3, 'todo', 'Chưa xác nhận đối chiếu' + ed);
+      $('badge-3').dataset.editing = editing ? '1' : '0';
+      if (metaBad) badge(4, 'error', 'Metadata không hợp lệ — xem lý do');
+      else if (metaUnconfirmed) badge(4, 'todo', 'Chưa xác nhận metadata');
+      else badge(4, 'done', 'Đã xác nhận cả 5 trường');
+      if (S.chkPending) badge(5, 'loading', 'Đang kiểm tra…');
+      else if (fenBad) badge(5, 'error', 'FEN không hợp lệ — xem lý do');
+      else if (S.chk && S.chk.ok) badge(5, resultShown ? 'done' : 'ready', resultShown ? 'Đã tạo FEN' : 'Đủ điều kiện — bấm “Tạo FEN”');
+      else badge(5, 'todo', 'Chờ xác nhận ở Bước 3/4');
+    }
+    badge(6, resultShown ? 'done' : 'locked', resultShown ? 'FEN hợp lệ — có thể copy' : 'Chưa có FEN');
+
+    let st, t;
+    if (!hasImg) [st, t] = ['no_image', 'Bước 1: chọn ảnh từ máy, kéo thả hoặc dán (Ctrl+V) ảnh bàn cờ.'];
+    else if (ph === 'idle') [st, t] = ['image_ready', 'Bước 2: bấm “Nhận diện bàn cờ”.'];
+    else if (ph === 'model') [st, t] = ['model_loading', 'Đang chuẩn bị model nhận diện (lần đầu có thể mất vài phút). Trang vẫn hoạt động bình thường.'];
+    else if (ph === 'recognizing') [st, t] = ['recognizing', 'Đang nhận diện bàn cờ…'];
+    else if (ph === 'failed') [st, t] = ['recognition_failed', 'Nhận diện chưa thành công: bấm “Thử lại” hoặc đổi ảnh.'];
+    else if (resultShown) [st, t] = ['fen_valid', 'Bước 6: FEN đã qua kiểm tra — bấm “Copy FEN”. Nhớ rằng độ khớp với ảnh dựa trên việc bạn đối chiếu.'];
+    else if (!reviewed || boardIssue) [st, t] = ['review_pending', `Bước 3: đối chiếu từng ô${S.orientation ? '' : ', chọn hướng bàn'} với ảnh, sửa nếu cần, rồi tick “Đã đối chiếu…”.`];
+    else if (metaBad || metaUnconfirmed) [st, t] = ['metadata_pending', 'Bước 4: kiểm tra 5 trường metadata rồi bấm “Xác nhận” (hoặc “Xác nhận cả 5…”).'];
+    else if (S.chkPending) [st, t] = ['checking', 'Đang kiểm tra…'];
+    else if (fenBad) [st, t] = ['fen_invalid', 'Bước 5: chưa tạo được FEN hợp lệ — xem lý do và cách xử lý.'];
+    else if (S.chk && S.chk.ok) [st, t] = ['ready', 'Bước 5: bấm “Tạo FEN”.'];
+    else [st, t] = ['checking', 'Đang kiểm tra…'];
+    $('next').dataset.state = st; $('next').textContent = t;
+  }
 
   // ====================== Khởi động ======================
   fetch('/api/config').then((r) => r.json()).then((c) => {
     if (c && c.ok) { cfg = c; $('maxmb').textContent = String(Math.round(c.max_bytes / 1024 / 1024)); }
   }).catch(() => {});
   renderMeta();
+  renderFlow();
   zone.focus();
 })();

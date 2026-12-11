@@ -387,3 +387,45 @@ def test_fen_endpoints_validate_json(srv):
     big = b"{" + b" " * (70 * 1024) + b"}"
     assert req(srv, "POST", "/api/fen", big, {"Content-Type": "application/json"})[0] == 413
     assert fen_req(srv, "/api/fen", [1, 2])[1]["result"]["fen"] is None
+
+
+def test_image_flow_never_loads_engine_or_explanation():
+    """Luồng ảnh -> nhận diện -> FEN chạy trong process mới: không import Engine/Evidence/Explanation, không có route phân tích."""
+    import subprocess
+    import sys
+    code = r'''
+import io, json, sys, threading, http.client
+from PIL import Image
+from movetrace.ui.recognition import ModelManager
+from movetrace.ui.server import UIServer
+from tests.ui_fakes import FakeBackend
+s = UIServer(0, model=ModelManager(FakeBackend()))
+threading.Thread(target=s.serve_forever, daemon=True).start()
+port = s.server_address[1]
+def req(m, p, body=None, ct=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request(m, p, body=body, headers={"Host": f"127.0.0.1:{port}", **({"Content-Type": ct} if ct else {})})
+    r = c.getresponse(); d = r.read(); c.close(); return r.status, d
+b = io.BytesIO(); Image.new("RGB", (300, 300)).save(b, "PNG")
+req("GET", "/"); req("GET", "/app.js"); req("POST", "/api/image", b.getvalue(), "image/png")
+req("POST", "/api/recognize", b.getvalue(), "image/png"); s.model.wait(10)
+st, d = req("POST", "/api/recognize", b.getvalue(), "image/png"); assert st == 200, d
+cells = json.loads(d)["recognition"]["cells"]
+pl = {"cells": cells, "orientation": "white_bottom", "side": "w", "castling": "KQkq", "en_passant": "-",
+      "halfmove": "0", "fullmove": "1", "board_reviewed": True,
+      "sources": {k: "user_confirmed" for k in ("side", "castling", "en_passant", "halfmove", "fullmove")}}
+st, d = req("POST", "/api/fen", json.dumps(pl).encode(), "application/json")
+assert json.loads(d)["result"]["fen"], d
+for p in ("/api/analyze", "/api/explain", "/api/engine"):
+    assert req("POST", p, b"{}", "application/json")[0] == 404
+bad = [m for m in ("movetrace.engine", "movetrace.evidence", "movetrace.app", "movetrace.narrator", "movetrace.claims",
+                   "movetrace.explain_sources", "movetrace.features") if m in sys.modules]
+print("LOADED:" + ",".join(bad))
+'''
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                       cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.strip() == "LOADED:", p.stdout
+    from importlib import resources
+    app_js = resources.files("movetrace.ui").joinpath("static", "app.js").read_text(encoding="utf-8")
+    assert "/api/analy" not in app_js and "/api/explain" not in app_js and "stockfish" not in app_js.lower()

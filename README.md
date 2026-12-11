@@ -100,7 +100,7 @@ nhập/xác nhận metadata → MoveTrace validate và tạo FEN → Copy. **Kh�
 pip install -e ".[vision]"        # Pillow + chessimg2pos==0.2.1 (ONNX Runtime, KHÔNG cần PyTorch); CLI `movetrace` không cần
 movetrace-ui                      # http://127.0.0.1:8765/   (--port N, 0 = ngẫu nhiên; --open mở trình duyệt)
 ```
-Luồng:
+Luồng (giao diện chia 6 bước, thanh bước ở đầu trang hiển thị trạng thái từng bước và “Việc tiếp theo”):
 1. Nhập ảnh: **Ctrl+V**, **kéo thả**, hoặc "Chọn file…" (PNG/JPEG/WebP/BMP/GIF, ≤ 10 MB, ≤ 25 triệu điểm ảnh; server kiểm nội dung thật).
 2. Bấm **"Nhận diện bàn cờ"**. Trạng thái: chuẩn bị → *đang tải model* (có tiến độ) → *đang nạp model* → *đang nhận diện* →
    thành công / **cảnh báo** / không thấy bàn cờ / lỗi (có nút "Thử lại").
