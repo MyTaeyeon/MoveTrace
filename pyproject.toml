@@ -18,7 +18,14 @@ dev = ["pytest>=8"]
 # Chỉ cần cho movetrace-ui (kiểm tra/giải mã ảnh + nhận diện bàn cờ); lõi và CLI không import Pillow/chessimg2pos.
 # chessimg2pos (MIT, https://github.com/mdicio/chessimg2pos) được ghim CHÍNH XÁC; nâng cấp theo README (mục chessimg2pos).
 # Bản mặc định chạy bằng ONNX Runtime; KHÔNG cài extra [torch] của upstream.
-vision = ["Pillow>=10", "chessimg2pos==0.2.1"]
+# LỖI ĐÃ GẶP (Windows 11, Python 3.12): onnxruntime 1.32.0 (bản mới nhất lúc cài) làm Python bị sập
+# ("Windows fatal exception: access violation") ngay khi import. CHƯA RÕ NGUYÊN NHÂN.
+# Tạm ghim 1.20.1, chỉ trên Windows (bản này không có cho Python 3.14 nên marker loại 3.14 ra).
+vision = [
+    "Pillow>=10",
+    "chessimg2pos==0.2.1",
+    "onnxruntime==1.20.1; sys_platform == 'win32' and python_version < '3.14'",
+]
 
 [project.scripts]
 movetrace = "movetrace.cli:main"
