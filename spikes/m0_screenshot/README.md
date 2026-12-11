@@ -1,5 +1,10 @@
 # M0 spike — nhận diện screenshot chess.com (Pillow + numpy)
 
+> **Trạng thái (2026-12-11, D-037):** thuật toán M0 nội bộ đã được **thay thế cho hướng tích hợp** bằng thư viện bên thứ ba
+> `chessimg2pos` trong Web UI. Đây là quyết định của PO, **không** phải vì M0 được chứng minh Go (M0 vẫn PARTIAL — SYNTHETIC ONLY).
+> Spike, `REPORT.md` và `results/` được giữ nguyên làm lịch sử; không nằm trên production path. Benchmark tổng hợp ở đây
+> không được dùng để đánh giá độ chính xác của chessimg2pos.
+
 Spike **độc lập** (không import/sửa `movetrace`, không thêm dependency vào core). Mục đích: thu bằng chứng Go/No-Go cho phương án trong `docs/technical-design-screenshot-input.md` §4. **Không phải tính năng Screenshot → FEN.** Kết quả và kết luận: `REPORT.md`.
 
 ## Cài & chạy lại

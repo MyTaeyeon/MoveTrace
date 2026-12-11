@@ -2,6 +2,7 @@
 import http.client
 import io
 import json
+import os
 import threading
 
 import pytest
@@ -164,3 +165,225 @@ def test_server_survives_bad_requests(srv):
 
 def test_unknown_post_path(srv):
     assert req(srv, "POST", "/api/analyze", b"{}", {"Content-Type": "image/png", "Content-Length": "2"})[0] == 404
+
+
+# ================================================================== nhận diện (chessimg2pos qua backend giả)
+from movetrace.ui.recognition import ModelManager  # noqa: E402
+
+from .ui_fakes import MID, START, FakeBackend  # noqa: E402
+
+
+def _server(backend):
+    s = UIServer(0, model=ModelManager(backend))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+@pytest.fixture
+def fake_srv():
+    made = []
+
+    def make(**kw):
+        be = FakeBackend(**kw)
+        s = _server(be)
+        made.append(s)
+        return s, be
+    yield make
+    for s in made:
+        s.shutdown()
+        s.server_close()
+
+
+def recog(s, data, **h):
+    return req(s, "POST", "/api/recognize", data, {"Content-Type": "image/png", **h})
+
+
+def wait_ready(s):
+    s.model.wait(10)
+    return s.model.status()["state"]
+
+
+def test_opening_ui_and_upload_do_not_touch_model(fake_srv):
+    s, be = fake_srv(cached=False)
+    for p in ("/", "/app.js", "/api/config", "/api/model"):
+        assert req(s, "GET", p)[0] == 200
+    assert post(s, img_bytes())[0] == 200
+    st, d, _ = req(s, "GET", "/api/model")
+    assert d["model"]["state"] == "idle" and d["model"]["cached"] is False
+    assert be.download_calls == 0 and be.predict_calls == [] and s.model.prepare_count == 0
+
+
+def test_model_status_reports_recognizer(fake_srv):
+    s, _ = fake_srv()
+    rz = req(s, "GET", "/api/model")[1]["model"]["recognizer"]
+    assert rz["name"] == "chessimg2pos" and rz["pinned_version"] == "0.2.1" and rz["legality_correction"] is False
+    assert rz["third_party"] is True and rz["license"] == "MIT" and rz["backend"] == "onnxruntime"
+
+
+def test_upload_recognize_flow_model_not_cached(fake_srv):
+    s, be = fake_srv(cached=False, download_steps=2)
+    st, d, _ = recog(s, img_bytes(size=(300, 300)))
+    assert st == 202 and d["ok"] and d["status"] == "model_preparing" and "recognition" not in d
+    assert d["model"]["state"] in ("preparing", "downloading", "loading")
+    assert wait_ready(s) == "ready" and be.download_calls == 1
+    st, d, _ = recog(s, img_bytes(size=(300, 300)))
+    assert st == 200 and d["status"] == "done"
+    r = d["recognition"]
+    assert r["status"] == "ok" and r["placement"] == START and len(r["cells"]) == 64
+    assert r["orientation"] == "white_bottom" and r["is_complete_fen"] is False
+    assert "fen" not in r and "legality_changes" not in r
+    assert not any(k in json.dumps(d) for k in (" w KQkq", " b KQkq"))  # chưa có FEN hoàn chỉnh
+
+
+def test_recognize_black_orientation_and_low_confidence(fake_srv):
+    s, _ = fake_srv()
+    recog(s, img_bytes(size=(301, 301)))
+    wait_ready(s)
+    r = recog(s, img_bytes(size=(301, 301)))[1]["recognition"]
+    assert r["orientation"] == "black_bottom" and r["placement"] == MID
+    r = recog(s, img_bytes(size=(302, 302)))[1]["recognition"]
+    assert r["status"] == "uncertain" and r["warnings"][0]["code"] == "low_confidence"
+
+
+def test_recognize_no_board(fake_srv):
+    s, _ = fake_srv()
+    recog(s, img_bytes(size=(303, 303)))
+    wait_ready(s)
+    st, d, _ = recog(s, img_bytes(size=(303, 303)))
+    assert st == 200 and d["recognition"]["status"] == "no_board" and d["recognition"]["cells"] is None
+
+
+def test_recognize_model_exception_no_stack_trace(fake_srv):
+    s, _ = fake_srv()
+    recog(s, img_bytes(size=(304, 304)))
+    wait_ready(s)
+    st, d, _ = recog(s, img_bytes(size=(304, 304)))
+    assert st == 422 and d["ok"] is False and d["error"]["code"] == "model_error"
+    text = json.dumps(d)
+    assert "Traceback" not in text and "/secret" not in text and "boom" not in text
+
+
+def test_download_failure_then_retry(fake_srv):
+    requests = pytest.importorskip("requests")
+    s, be = fake_srv(cached=False, download_errors=[requests.exceptions.ConnectionError("x")])
+    assert recog(s, img_bytes())[0] == 202
+    assert wait_ready(s) == "error"
+    d = req(s, "GET", "/api/model")[1]["model"]
+    assert d["state"] == "error" and d["error"]["code"] == "network_error"
+    st, d, _ = recog(s, img_bytes())          # thử lại: bắt đầu chuẩn bị lại, chưa có kết quả
+    assert st == 202 and "recognition" not in d
+    assert wait_ready(s) == "ready" and be.download_calls == 2
+
+
+def test_load_failure_never_reports_success(fake_srv):
+    s, _ = fake_srv(load_error=RuntimeError("corrupt"))
+    recog(s, img_bytes())
+    assert wait_ready(s) == "error"
+    st, d, _ = recog(s, img_bytes())
+    assert st == 202 and "recognition" not in d
+
+
+def test_recognize_validates_image_like_upload(fake_srv):
+    s, be = fake_srv()
+    assert recog(s, b"not an image")[0] == 415
+    assert recog(s, img_bytes(), **{"Content-Type": "text/plain"})[0] == 415
+    st, d, _ = req(s, "POST", "/api/recognize", b"x", {"Content-Type": "image/png", "Content-Length": str(MAX_BYTES + 1)})
+    assert st == 413
+    assert s.model.prepare_count == 0  # ảnh lỗi không kích hoạt tải model
+
+
+def test_recognize_rejects_foreign_origin_and_host(fake_srv):
+    s, be = fake_srv()
+    assert recog(s, img_bytes(), Origin="http://evil.example")[0] == 403
+    assert recog(s, img_bytes(), **{"Sec-Fetch-Site": "cross-site"})[0] == 403
+    assert req(s, "POST", "/api/recognize", img_bytes(), {"Content-Type": "image/png"}, host="evil.example:80")[0] == 403
+    assert s.model.prepare_count == 0
+
+
+def test_no_cors_headers_on_recognize(fake_srv):
+    s, _ = fake_srv()
+    _, _, r = recog(s, img_bytes())
+    assert "Access-Control-Allow-Origin" not in r.headers
+
+
+def test_concurrent_recognize_prepares_once(fake_srv):
+    s, be = fake_srv(cached=False, download_steps=2)
+    res = []
+    ts = [threading.Thread(target=lambda: res.append(recog(s, img_bytes(size=(300, 300)))[0])) for _ in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert set(res) <= {202, 200} and wait_ready(s) == "ready"
+    assert s.model.prepare_count == 1 and be.download_calls == 1
+    res = []
+    ts = [threading.Thread(target=lambda: res.append(recog(s, img_bytes(size=(300, 300)))[0])) for _ in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert res == [200] * 8 and be.max_active == 1
+
+
+def test_recognize_does_not_write_files(fake_srv, tmp_path, monkeypatch):
+    import tempfile
+    monkeypatch.chdir(tmp_path)
+    before = set(os.listdir(tempfile.gettempdir()))
+    s, _ = fake_srv()
+    recog(s, img_bytes(size=(300, 300)))
+    wait_ready(s)
+    assert recog(s, img_bytes(size=(300, 300)))[0] == 200
+    assert list(tmp_path.iterdir()) == []
+    assert set(os.listdir(tempfile.gettempdir())) - before == set()
+
+
+# ---------------------------------------------------------------- /api/check, /api/fen
+def _cells(placement):
+    import re
+    return "".join(re.sub(r"[1-8]", lambda m: "." * int(m.group()), r) for r in placement.split("/"))
+
+
+def fen_req(s, path, payload, ctype="application/json"):
+    return req(s, "POST", path, json.dumps(payload).encode(), {"Content-Type": ctype})
+
+
+BASE = dict(cells=_cells(START), orientation="white_bottom", side="w", castling="KQkq", en_passant="-", halfmove="0",
+            fullmove="1")
+ALL_CONFIRMED = {k: "user_confirmed" for k in ("side", "castling", "en_passant", "halfmove", "fullmove")}
+
+
+def test_fen_not_generated_with_default_unconfirmed_metadata(srv):
+    sources = {k: "default_assumption" for k in ALL_CONFIRMED}
+    st, d, _ = fen_req(srv, "/api/fen", {**BASE, "sources": sources, "board_reviewed": True})
+    assert st == 200 and d["result"]["fen"] is None and d["result"]["ok"] is False
+    assert "metadata_unconfirmed" in [p["code"] for p in d["result"]["problems"]]
+    assert d["result"]["assumed_fields"] == list(ALL_CONFIRMED)
+
+
+def test_fen_not_generated_without_board_review(srv):
+    st, d, _ = fen_req(srv, "/api/fen", {**BASE, "sources": ALL_CONFIRMED})
+    assert d["result"]["fen"] is None and "board_not_reviewed" in [p["code"] for p in d["result"]["problems"]]
+
+
+def test_fen_generated_after_confirmation_and_validated(srv):
+    from movetrace.validator import validate_fen
+    st, d, _ = fen_req(srv, "/api/fen", {**BASE, "sources": ALL_CONFIRMED, "board_reviewed": True})
+    fen = d["result"]["fen"]
+    assert st == 200 and fen == "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    assert validate_fen(fen).fen() == fen
+    # /api/check không bao giờ trả FEN
+    assert fen_req(srv, "/api/check", {**BASE, "sources": ALL_CONFIRMED, "board_reviewed": True})[1]["result"]["fen"] is None
+
+
+def test_fen_rejected_position_has_no_fen(srv):
+    cells = _cells("8/8/8/8/8/8/8/4K3")
+    d = fen_req(srv, "/api/fen", {**BASE, "cells": cells, "castling": "-", "sources": ALL_CONFIRMED, "board_reviewed": True})[1]
+    assert d["result"]["fen"] is None and d["result"]["checks"]["consistent"] is False
+
+
+def test_fen_endpoints_validate_json(srv):
+    assert fen_req(srv, "/api/fen", {}, ctype="text/plain")[0] == 415
+    assert req(srv, "POST", "/api/fen", b"{bad", {"Content-Type": "application/json"})[0] == 400
+    big = b"{" + b" " * (70 * 1024) + b"}"
+    assert req(srv, "POST", "/api/fen", big, {"Content-Type": "application/json"})[0] == 413
+    assert fen_req(srv, "/api/fen", [1, 2])[1]["result"]["fen"] is None

@@ -46,7 +46,7 @@ const meta = (page) => page.textContent('#meta');
   await page.waitForSelector('#dropzone');
   check('first screen has title, drop hint, no preview', (await page.textContent('h1')) === 'MoveTrace'
     && (await page.textContent('#empty')).includes('Paste screenshot (Ctrl+V) hoặc kéo thả ảnh vào đây') && !(await previewVisible(page)));
-  check('experimental/not-integrated notice visible', (await page.textContent('#note')).includes('chưa tích hợp'));
+  check('third-party recognizer notice visible', (await page.textContent('#note')).includes('chessimg2pos') && (await page.textContent('#note')).includes('chưa được MoveTrace xác nhận'));
 
   // --- Clipboard ---
   await paste(page, [F('image.png', 'image/png', 'a.png')]);
@@ -118,8 +118,8 @@ const meta = (page) => page.textContent('#meta');
   check('error on first image: no preview shown', !(await previewVisible(page)));
 
   // --- Không có chữ tuyên bố đã nhận diện / FEN ---
-  const body = await page.textContent('body');
-  check('no recognition/FEN claims', !/đã nhận diện|FEN hợp lệ/i.test(body) && (await page.$$('button')).length <= 3);
+  const body = await page.innerText('body');   // chỉ phần đang hiển thị
+  check('no recognition/FEN claims before recognition runs', !/đã nhận diện|FEN hợp lệ/i.test(body) && !(await page.isVisible('#editor')) && !(await page.isVisible('#result')) && !(await page.isVisible('#rec-panel')));
   check('no page errors', errors.length === 0, errors);
 
   await browser.close();

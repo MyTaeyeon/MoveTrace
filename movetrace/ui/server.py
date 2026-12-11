@@ -1,8 +1,15 @@
 """HTTP server local cho MoveTrace UI. Chỉ bind 127.0.0.1; không CORS; không lưu ảnh; không DB.
 
 API (JSON):
-  GET  /api/config  -> giới hạn ảnh
-  POST /api/image   -> raw body image/*; xác minh ảnh, trả metadata (KHÔNG nhận diện bàn cờ)
+  GET  /api/config     -> giới hạn ảnh
+  POST /api/image      -> raw body image/*; xác minh ảnh, trả metadata (KHÔNG nhận diện bàn cờ, không tải model)
+  GET  /api/model      -> trạng thái model nhận diện (idle/preparing/downloading/loading/ready/error); không tải gì
+  POST /api/recognize  -> raw body image/*; xác minh ảnh như /api/image rồi nhận diện bằng chessimg2pos (bên thứ ba).
+                          Model chưa sẵn sàng -> 202 + bắt đầu chuẩn bị model (tải ở lần đầu); client hỏi /api/model rồi gửi lại.
+                          Trả vị trí quân + hướng + độ tin cậy đã chuẩn hóa; KHÔNG tạo FEN.
+  POST /api/check      -> JSON {cells, orientation, metadata, sources, board_reviewed}; chẩn đoán, không trả FEN
+  POST /api/fen        -> như /api/check nhưng trả FEN khi mọi điều kiện + xác nhận của người dùng đạt (không âm thầm sửa)
+Ảnh không được lưu; không gọi Engine/Explanation.
 """
 from __future__ import annotations
 
@@ -12,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import unquote, urlsplit
 
+from . import fen_builder
 from .image_input import ALLOWED_FORMATS, MAX_BYTES, MAX_PIXELS, ImageInputError, inspect_image
 
 HOST = "127.0.0.1"
@@ -19,6 +27,7 @@ _STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
            "/app.css": ("app.css", "text/css; charset=utf-8")}
 _ALLOWED_SOURCES = {"clipboard", "drop", "file"}
+MAX_JSON_BYTES = 64 * 1024
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
         "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -26,8 +35,12 @@ _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'
 class UIServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int = 0):
+    def __init__(self, port: int = 0, model=None):
         super().__init__((HOST, port), _Handler)
+        if model is None:
+            from .recognition import ModelManager  # không import chessimg2pos/onnxruntime ở đây (nạp muộn)
+            model = ModelManager()
+        self.model = model
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -94,6 +107,8 @@ class _Handler(BaseHTTPRequestHandler):
             name, ctype = _STATIC[path]
             body = resources.files("movetrace.ui").joinpath("static", name).read_bytes()
             return self._send(200, body, ctype)
+        if path == "/api/model":
+            return self._json(200, {"ok": True, "model": self.server.model.status()})
         if path == "/api/config":
             return self._json(200, {"ok": True, "max_bytes": MAX_BYTES, "max_pixels": MAX_PIXELS,
                                     "formats": sorted(ALLOWED_FORMATS)})
@@ -102,33 +117,110 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._origin_ok():
             return self._error(403, "forbidden_origin", "Host/Origin không hợp lệ.", close=True)
-        if urlsplit(self.path).path != "/api/image":
+        routes = {"/api/image": self._post_image, "/api/recognize": self._post_recognize,
+                  "/api/check": lambda: self._post_fen(False), "/api/fen": lambda: self._post_fen(True)}
+        handler = routes.get(urlsplit(self.path).path)
+        if handler is None:
             return self._error(404, "not_found", "Không tìm thấy.", close=True)
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if not ctype.startswith("image/"):
-            return self._error(415, "bad_content_type", "Content-Type phải là image/*.", close=True)
+        handler()
+
+    # ---- đọc body ----
+    def _content_length(self, limit: int, too_large_msg: str):
+        """Độ dài hợp lệ, hoặc None (đã gửi lỗi)."""
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-            return self._error(411, "length_required", "Cần Content-Length.", close=True)
+            self._error(411, "length_required", "Cần Content-Length.", close=True)
+            return None
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
-            return self._error(411, "length_required", "Cần Content-Length.", close=True)
+            self._error(411, "length_required", "Cần Content-Length.", close=True)
+            return None
         if length < 0:
-            return self._error(400, "bad_length", "Content-Length không hợp lệ.", close=True)
-        if length > MAX_BYTES:  # từ chối trước khi đọc body
-            return self._error(413, "too_large", f"Ảnh quá lớn (tối đa {MAX_BYTES // 1024 // 1024} MB).", close=True)
+            self._error(400, "bad_length", "Content-Length không hợp lệ.", close=True)
+            return None
+        if length > limit:  # từ chối trước khi đọc body
+            self._error(413, "too_large", too_large_msg, close=True)
+            return None
+        return length
+
+    def _read_exact(self, length: int):
         data = self.rfile.read(length)
         if len(data) != length:
-            return self._error(400, "truncated", "Body bị cắt cụt.", close=True)
-        source = self.headers.get("X-MoveTrace-Source", "")
-        source = source if source in _ALLOWED_SOURCES else "file"
+            self._error(400, "truncated", "Body bị cắt cụt.", close=True)
+            return None
+        return data
+
+    def _read_image(self):
+        """Body ảnh đã qua đủ kiểm tra của image_input (định dạng, kích thước, giải mã), hoặc None."""
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if not ctype.startswith("image/"):
+            self._error(415, "bad_content_type", "Content-Type phải là image/*.", close=True)
+            return None
+        length = self._content_length(MAX_BYTES, f"Ảnh quá lớn (tối đa {MAX_BYTES // 1024 // 1024} MB).")
+        data = None if length is None else self._read_exact(length)
+        if data is None:
+            return None
         try:
             info = inspect_image(data)
         except ImageInputError as e:
-            return self._error(e.status, e.code, str(e))
+            self._error(e.status, e.code, str(e))
+            return None
+        return data, info
+
+    def _read_json(self):
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._error(415, "bad_content_type", "Content-Type phải là application/json.", close=True)
+            return None
+        length = self._content_length(MAX_JSON_BYTES, "Yêu cầu quá lớn.")
+        raw = None if length is None else self._read_exact(length)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            self._error(400, "bad_json", "Body không phải JSON hợp lệ.")
+            return None
+
+    # ---- handlers ----
+    def _post_image(self):
+        got = self._read_image()
+        if got is None:
+            return
+        _, info = got
+        source = self.headers.get("X-MoveTrace-Source", "")
+        source = source if source in _ALLOWED_SOURCES else "file"
         self._json(200, {"ok": True, "image": {
             "format": info.format, "width": info.width, "height": info.height,
             "size_bytes": info.size_bytes, "source": source,
             "name": _clean_name(self.headers.get("X-MoveTrace-Filename")),
         }, "recognition": {"status": "not_run",
-                           "note": "Chưa nhận diện bàn cờ; chưa có FEN. Nhận diện (M0) vẫn experimental và chưa được tích hợp."}})
+                           "note": "Ảnh mới được kiểm tra/xem trước. Bấm \"Nhận diện bàn cờ\" để nhận diện bằng chessimg2pos (bên thứ ba)."}})
+
+    def _post_recognize(self):
+        from .recognition import ModelNotReady, RecognitionError
+        got = self._read_image()
+        if got is None:
+            return
+        data, _ = got
+        model = self.server.model
+        if model.state != "ready":
+            return self._json(202, {"ok": True, "status": "model_preparing", "model": model.ensure_started()})
+        try:
+            result = model.recognize(data)
+        except ModelNotReady:
+            return self._json(202, {"ok": True, "status": "model_preparing", "model": model.ensure_started()})
+        except RecognitionError as e:
+            return self._error(422, e.code, str(e))
+        except Exception:  # không trả stack trace
+            return self._error(500, "recognition_failed", "Nhận diện thất bại do lỗi nội bộ; không có kết quả.")
+        self._json(200, {"ok": True, "status": "done", "recognition": result})
+
+    def _post_fen(self, generate: bool):
+        payload = self._read_json()
+        if payload is None:
+            return
+        res = fen_builder.evaluate(payload)
+        if not generate:
+            res = {**res, "fen": None}
+        self._json(200, {"ok": True, "result": res})

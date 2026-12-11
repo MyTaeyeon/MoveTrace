@@ -92,25 +92,59 @@ Không có kết luận chiến thuật hay đánh giá tốt/xấu. Xem nhanh: 
 
 **Giới hạn:** chỉ candidate PV #1, step đầu (Evidence cho candidate khác cần truyền delta/FeatureReport riêng — chưa dùng thật); payload nguyên văn nên bundle ~15–35 KB; một số số liệu có thể giống nhau ở hai phía (vd. `33→33` ô bị tấn công khi tập ô đổi nhưng số lượng không đổi); không giải thích "vì sao engine chọn nước này" (câu giới hạn nói rõ).
 
-## Web UI nhập ảnh (`movetrace-ui`)
-Giao diện web local để nhập ảnh bàn cờ. **Mới chỉ nhập/xem trước ảnh**: chưa nhận diện bàn cờ, chưa tạo FEN, chưa chạy phân tích. Module nhận diện M0 (`spikes/m0_screenshot/`) vẫn **experimental** (chỉ kiểm bằng ảnh tổng hợp, chưa xác nhận trên ảnh chess.com thật) và **chưa được tích hợp** vào UI.
+## Web UI: ảnh bàn cờ → FEN (`movetrace-ui`)
+Giao diện web local: nhập screenshot → **nhận diện bàn cờ bằng thư viện bên thứ ba `chessimg2pos`** → kiểm tra/sửa từng ô →
+nhập/xác nhận metadata → MoveTrace validate và tạo FEN → Copy. **Không** tự chạy Stockfish hay phần giải thích.
 
 ```bash
-pip install -e ".[vision]"        # Pillow, chỉ cần cho UI; CLI `movetrace` không cần
+pip install -e ".[vision]"        # Pillow + chessimg2pos==0.2.1 (ONNX Runtime, KHÔNG cần PyTorch); CLI `movetrace` không cần
 movetrace-ui                      # http://127.0.0.1:8765/   (--port N, 0 = ngẫu nhiên; --open mở trình duyệt)
 ```
-- Nhập ảnh: **Ctrl+V** (dán screenshot từ clipboard), **kéo thả** file vào khung, hoặc nút "Chọn file…". Mỗi lần một ảnh; ảnh mới thay ảnh cũ; "Xóa ảnh" để nhập lại.
-- Chấp nhận PNG/JPEG/WebP/BMP/GIF (server kiểm nội dung thật bằng Pillow, không tin phần mở rộng/Content-Type), tối đa 10 MB và 25 triệu điểm ảnh.
-- Bảo mật: chỉ bind `127.0.0.1`; kiểm `Host`/`Origin`/`Sec-Fetch-Site` (chống DNS-rebinding/CSRF); không CORS; CSP chặt; ảnh chỉ xử lý trong bộ nhớ, **không lưu**, không gửi ra ngoài; không nhận đường dẫn file từ client; không DB.
-- API: `GET /api/config`, `POST /api/image` (raw body `image/*` → metadata ảnh + `recognition.status="not_run"`).
+Luồng:
+1. Nhập ảnh: **Ctrl+V**, **kéo thả**, hoặc "Chọn file…" (PNG/JPEG/WebP/BMP/GIF, ≤ 10 MB, ≤ 25 triệu điểm ảnh; server kiểm nội dung thật).
+2. Bấm **"Nhận diện bàn cờ"**. Trạng thái: chuẩn bị → *đang tải model* (có tiến độ) → *đang nạp model* → *đang nhận diện* →
+   thành công / **cảnh báo** / không thấy bàn cờ / lỗi (có nút "Thử lại").
+3. Bàn cờ 8×8 hiển thị đúng thứ tự trong ảnh, có tọa độ, hướng (Trắng/Đen ở dưới) và khung bàn cờ model tìm được trên ảnh.
+   Mọi ô đều sửa được (ô trống hoặc K Q R B N P trắng/đen; chuột hoặc bàn phím). "Nhận diện lại" hỏi trước khi xóa chỉnh sửa.
+4. Metadata: mặc định `w KQkq - 0 1` chỉ là **giả định, không đọc được từ ảnh**; từng quyền nhập thành bật/tắt riêng; không tự
+   bỏ quyền nhập thành, không suy luận lịch sử. Mỗi trường phải được người dùng nhập hoặc bấm "Xác nhận" (hoặc "Xác nhận cả 5").
+5. Phải đánh dấu "đã đối chiếu từng ô và hướng với ảnh gốc". Khi đó MoveTrace kiểm FEN (python-chess + `movetrace.validator.validate_fen`);
+   bị từ chối thì không hiện FEN. FEN hợp lệ hiển thị kèm nguồn gốc (model/ô đã sửa/metadata) và nút Copy.
+
+### Nhận diện bằng chessimg2pos (bên thứ ba)
+- Thư viện: [mdicio/chessimg2pos](https://github.com/mdicio/chessimg2pos), MIT, © 2025 Marcodicio — xem `THIRD_PARTY_NOTICES.md`.
+  Ghim **chính xác** `chessimg2pos==0.2.1` (extra `[vision]`); adapter từ chối bản khác (`recognizer_version_mismatch`).
+- Adapter `movetrace/ui/recognition.py` là nơi duy nhất import upstream; gọi `predict_fen(image, output_type="full", legality=False,
+  weights=<thư mục ONNX>)`. `legality=False` bắt buộc: placement được giữ **nguyên** như model trả, không áp `legality_changes`
+  (nếu upstream báo đã sửa → từ chối kết quả). Output thiếu trường/lệch hợp đồng → lỗi rõ ràng, không đoán.
+- **Model (~170 MB)** chỉ được tải ở lần bấm "Nhận diện" đầu tiên (mở UI hay nhập ảnh không tải gì), bằng chính hàm tải của
+  upstream: URL GitHub release cố định + kiểm **SHA-256** được ghim trước khi giải nén, cache tại `~/.cache/chessimg2pos/0.2.0/v2/`
+  (`board.onnx`, `locator.onnx`). Cần ~450 MB trống. Lỗi mạng/timeout/HTTP/hash/thiếu dung lượng/model hỏng đều báo rõ và
+  không bao giờ báo nhận diện thành công. Không nhận URL model từ người dùng; `CHESSIMG2POS_V2_WEIGHTS` (nếu đặt) chỉ được là
+  **thư mục** chứa hai file `.onnx` — checkpoint `.pt`/PyTorch bị từ chối. Model được nạp một lần, dùng lại trong process; suy luận tuần tự.
+- **Độ tin cậy** hiển thị đúng nghĩa upstream: xác suất model gán cho **ô kém chắc nhất** (và xác suất của hướng) — *không* phải
+  xác suất bàn cờ đúng. Cảnh báo *[mặc định Dev]* khi `confidence < 0.97` (ngưỡng "chắc" của upstream), `orientation_confidence < 0.90`
+  (khi đó không chọn sẵn hướng), thiếu confidence, số vua ≠ 1, tốt ở hàng biên, quá nhiều quân, bàn trống. "Không thấy bàn cờ"
+  được suy từ hình học 4 góc (cạnh < 64 px, méo, ngoài ảnh, không lồi) vì locator upstream luôn trả 4 góc. Sửa tay không xóa cảnh báo.
+- **Độ chính xác trên ảnh thật chưa được MoveTrace xác nhận.** Bảng độ chính xác trong README upstream là số của tác giả; benchmark
+  tổng hợp của spike M0 không được dùng để đánh giá chessimg2pos.
+- Nâng cấp chessimg2pos: không tự nâng. Khi PO duyệt: đọc changelog/diff upstream, đổi pin trong `pyproject.toml` và
+  `PINNED_VERSION` trong `recognition.py`, kiểm lại hợp đồng output `full` + hàm tải/SHA-256 (`tests/test_ui_recognition.py`
+  có test ghim version, URL, hash), chạy `pytest` và `pytest -m model`, cập nhật `THIRD_PARTY_NOTICES.md`.
+
+Bảo mật: chỉ bind `127.0.0.1`; kiểm `Host`/`Origin`/`Sec-Fetch-Site`; không CORS; CSP chặt; ảnh chỉ xử lý trong bộ nhớ, **không lưu**;
+lỗi trả mã + thông báo, không stack trace. API: `GET /api/config`, `POST /api/image` (chỉ kiểm ảnh), `GET /api/model` (trạng thái model,
+không tải gì), `POST /api/recognize` (raw `image/*`; 202 + bắt đầu chuẩn bị model nếu chưa sẵn sàng, 200 + kết quả chuẩn hóa),
+`POST /api/check` (chẩn đoán), `POST /api/fen` (FEN khi mọi điều kiện + xác nhận đạt).
 
 ## Kiểm thử
 ```bash
 pytest                    # unit test, không cần Stockfish (engine giả)
 pytest -m integration     # integration test, cần Stockfish thật
-# test UI (tests/test_ui_server.py, test_ui_browser.py) cần Pillow ([vision]); test trình duyệt thật cần node + playwright
+# test UI cần [vision]; nhận diện dùng backend GIẢ (không cần model/mạng). Test trình duyệt thật cần node + playwright
 # (đặt MOVETRACE_NODE_MODULES=<thư mục node_modules chứa playwright>), thiếu thì tự bỏ qua
+pytest -m model           # chạy model chessimg2pos thật (tải ~170 MB nếu chưa có cache)
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI nhập ảnh: `server.py`, `image_input.py`, `cli.py`, `static/`).
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`).

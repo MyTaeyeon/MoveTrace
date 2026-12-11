@@ -52,3 +52,34 @@ def test_browser_flows(tmp_path):
         srv.server_close()
     assert p.returncode == 0, p.stdout + p.stderr
     assert "FAIL" not in p.stdout
+
+
+# ---------------------------------------------------------------- ảnh -> nhận diện (backend GIẢ) -> FEN trong Chromium thật
+@pytest.mark.skipif(_node_env() is None, reason="cần node + playwright (MOVETRACE_NODE_MODULES)")
+def test_recognition_to_fen_browser_flows(tmp_path):
+    requests = pytest.importorskip("requests")
+    from movetrace.ui.recognition import ModelManager
+
+    from .ui_fakes import FakeBackend
+
+    node, modules = _node_env()
+    fx = tmp_path / "fx"
+    fx.mkdir()
+    for w in range(300, 307):  # chiều rộng ảnh chọn kịch bản của backend giả
+        Image.new("RGB", (w, w), (40 + w - 300, 90, 60)).save(fx / f"{w}.png")
+    be = FakeBackend(cached=False, download_steps=8,
+                     download_errors=[requests.exceptions.ConnectionError("offline")])
+    srv = UIServer(0, model=ModelManager(be))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        env = {**os.environ, "NODE_PATH": modules}
+        p = subprocess.run([node, str(RUN_JS.parent / "run_recognition.js"), url, str(fx)], capture_output=True, text=True,
+                           env=env, timeout=300)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "FAIL" not in p.stdout
+    assert p.stdout.count("ok   ") >= 58
+    assert be.download_calls == 2 and srv.model.prepare_count == 2

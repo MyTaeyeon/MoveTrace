@@ -8,7 +8,7 @@ from .server import HOST, UIServer
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="movetrace-ui", description="MoveTrace — giao diện web local (nhập ảnh bàn cờ)")
+    p = argparse.ArgumentParser(prog="movetrace-ui", description="MoveTrace — giao diện web local (ảnh bàn cờ → FEN, nhận diện bằng chessimg2pos)")
     p.add_argument("--port", type=int, default=8765, help="cổng (mặc định 8765; 0 = ngẫu nhiên)")
     p.add_argument("--open", action="store_true", help="mở trình duyệt mặc định")
     args = p.parse_args(argv)

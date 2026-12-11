@@ -1,5 +1,8 @@
 # MoveTrace — Technical Design: Chess.com Screenshot → FEN (P6-IN)
 
+> **Cập nhật 2026-12-11 (D-037):** PO chọn tích hợp thư viện ngoài `chessimg2pos==0.2.1` thay cho thuật toán nhận diện nội bộ (M0).
+> Phần nhận diện dưới đây là lịch sử; luồng hiện hành xem README (mục Web UI) và `movetrace/ui/recognition.py`.
+
 > Trạng thái: **READY FOR PO DESIGN REVIEW** · Ngày: 2026-12-10 · Chỉ là thiết kế, **chưa có code, chưa commit**.
 > Nhãn: `[VERIFIED]` đã kiểm thực tế trong phiên này · `[PROPOSED]` đề xuất · `[UNVERIFIED]` chưa kiểm chứng (cần spike/PO) · `[DECISION]` cần PO quyết.
 
