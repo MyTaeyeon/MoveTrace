@@ -52,3 +52,7 @@ def wait_until(pred, timeout_ms: int = 5000) -> bool:
 @pytest.fixture
 def settings_file(tmp_path):
     return str(tmp_path / "desktop.ini")
+
+
+# Mascot cá nhân (local_assets/, ngoài git) không được ảnh hưởng kết quả test.
+os.environ["MOVETRACE_LOCAL_MASCOT"] = "0"

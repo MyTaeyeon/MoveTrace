@@ -37,7 +37,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from .backend import EmbeddedServer  # noqa: E402
 from .main_window import MainWindow  # noqa: E402
-from .mascot.assets import MascotRegistry, load_registry  # noqa: E402
+from .mascot.assets import MascotRegistry, load_app_registry  # noqa: E402
 from .mascot.bridge import EventBridge  # noqa: E402
 from .mascot.controller import MascotController  # noqa: E402
 from .mascot.events import AppEvent, Operation, Outcome  # noqa: E402
@@ -66,7 +66,7 @@ class DesktopApp(QObject):
         self._quit_fn = quit_fn or qapp.quit
         self.settings = settings
         self.cfg = settings.load()
-        self.registry = registry if registry is not None else load_registry()
+        self.registry = registry if registry is not None else load_app_registry()
         self.quitting = False
         self._closed = False
         self._tray_hint_shown = False

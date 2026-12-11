@@ -17,6 +17,7 @@ Chính sách:
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from importlib import resources
@@ -72,7 +73,7 @@ class MascotRegistry:
         return a.id if a else None
 
 
-def _parse_entry(e, base: Path) -> MascotAsset:
+def _parse_entry(e, base: Path, require_rights: bool = True) -> MascotAsset:
     if not isinstance(e, dict):
         raise ValueError("mục không phải object")
     for k in _REQUIRED_TEXT:
@@ -80,7 +81,7 @@ def _parse_entry(e, base: Path) -> MascotAsset:
             raise ValueError(f"thiếu/sai trường '{k}'")
     if not _ID.match(e["id"]):
         raise ValueError("id không hợp lệ")
-    if e.get("rights_verified") is not True or e.get("redistributable") is not True:
+    if require_rights and (e.get("rights_verified") is not True or e.get("redistributable") is not True):
         raise PermissionError("chưa xác minh quyền sử dụng/phân phối lại")
     d = (base / e["directory"]).resolve()
     if base.resolve() not in d.parents:
@@ -108,10 +109,11 @@ def _parse_entry(e, base: Path) -> MascotAsset:
         raise ValueError("display_size/frame_ms ngoài khoảng cho phép")
     return MascotAsset(id=e["id"], display_name=e["display_name"].strip(), directory=d, states=states,
                        attribution=e["attribution"], license=e["license"], source=e["source"],
-                       display_size=size, frame_ms=fms, rights_verified=True, redistributable=True)
+                       display_size=size, frame_ms=fms, rights_verified=e.get("rights_verified") is True,
+                       redistributable=e.get("redistributable") is True)
 
 
-def load_registry(manifest_path: Path | None = None) -> MascotRegistry:
+def load_registry(manifest_path: Path | None = None, require_rights: bool = True) -> MascotRegistry:
     """Đọc manifest; không bao giờ ném lỗi (lỗi ghi vào ``errors``/``rejected``)."""
     path = Path(manifest_path) if manifest_path else builtin_assets_dir() / "manifest.json"
     reg = MascotRegistry()
@@ -126,7 +128,7 @@ def load_registry(manifest_path: Path | None = None) -> MascotRegistry:
     for i, e in enumerate(data["mascots"]):
         key = e.get("id") if isinstance(e, dict) and isinstance(e.get("id"), str) else f"#{i}"
         try:
-            a = _parse_entry(e, path.parent)
+            a = _parse_entry(e, path.parent, require_rights)
         except (ValueError, PermissionError, FileNotFoundError, OSError) as ex:
             reg.rejected[key] = str(ex)
             continue
@@ -136,6 +138,23 @@ def load_registry(manifest_path: Path | None = None) -> MascotRegistry:
         reg.mascots[a.id] = a
     d = data.get("default")
     reg.default_id = d if d in reg.mascots else next(iter(reg.mascots), None)
+    return reg
+
+
+def load_app_registry(local_manifest: Path | None = None) -> MascotRegistry:
+    """Mascot cho app đang chạy: asset đi kèm + mascot cá nhân trong ``local_assets/`` (nếu có).
+
+    ``local_assets/`` bị git bỏ qua và không được đóng gói nên không đòi cờ quyền phân phối. Mascot mặc định
+    của thư mục này được ưu tiên. ``MOVETRACE_LOCAL_MASCOT=0`` để bỏ qua (test dùng).
+    """
+    reg = load_registry()
+    path = Path(local_manifest) if local_manifest else builtin_assets_dir().parent / "local_assets" / "manifest.json"
+    if path.is_file() and os.environ.get("MOVETRACE_LOCAL_MASCOT") != "0":
+        local = load_registry(path, require_rights=False)
+        reg.mascots.update(local.mascots)
+        reg.rejected.update(local.rejected)
+        reg.errors.extend(local.errors)
+        reg.default_id = local.default_id or reg.default_id
     return reg
 
 
