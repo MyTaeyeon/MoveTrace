@@ -73,6 +73,9 @@ class MoveReview:
     thresholds: ReviewThresholds
     engine: str
     notes: tuple[str, ...] = field(default_factory=tuple)
+    # Phát hiện lỗi (``movetrace.game.mistakes``); rỗng = chưa chạy. Điền bởi GameSession, không bởi review_move.
+    mistakes: tuple = field(default_factory=tuple)
+    mistakes_error: str | None = None
 
 
 def _view(pkg: EvidencePackage, player: chess.Color) -> EvalView:

@@ -8,6 +8,7 @@ Mọi lỗi được trả về trong :class:`TurnReport` (không ném ra ngoài
 """
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass, field
 from typing import Callable
@@ -17,6 +18,7 @@ import chess
 from ..errors import EngineError, GameOverError, MoveTraceError
 from ..schema import EvidencePackage
 from .inference import InferenceLimits
+from .mistakes import MistakeThresholds, detect_mistakes
 from .review import MoveReview, ReviewThresholds, review_move
 from .tracker import GameTracker, InvalidPlacement, Observation, color_name
 
@@ -77,12 +79,14 @@ def _terminal(board: chess.Board) -> str | None:
 
 class GameSession:
     def __init__(self, recognize: Recognize, analyze: Analyze, explain: Explain | None = None, *,
-                 limits: InferenceLimits = InferenceLimits(), thresholds: ReviewThresholds = ReviewThresholds()):
+                 limits: InferenceLimits = InferenceLimits(), thresholds: ReviewThresholds = ReviewThresholds(),
+                 mistakes: MistakeThresholds | None = MistakeThresholds()):
         self._recognize = recognize
         self._analyze = analyze
         self._explain = explain
         self.limits = limits
         self.thresholds = thresholds
+        self.mistakes = mistakes  # None = tắt phát hiện lỗi
         self.tracker: GameTracker | None = None
         self._cache: dict[str, EvidencePackage] = {}
         self.last_report: TurnReport | None = None
@@ -163,7 +167,8 @@ class GameSession:
                 before = self._analysis(pm.fen_before)
                 after_board = chess.Board(pm.fen_after)
                 after = None if _terminal(after_board) else self._analysis(pm.fen_after)
-                rep.review = review_move(tr.player, pm.fen_before, pm.uci, before, after, self.thresholds)
+                rep.review = self._with_mistakes(review_move(tr.player, pm.fen_before, pm.uci, before, after,
+                                                             self.thresholds), before, after)
             except MoveTraceError as e:
                 rep.review_error = str(e)
             except ValueError as e:
@@ -182,6 +187,16 @@ class GameSession:
                 return rep
         rep.status, rep.message = _summarize(rep, tr.player)
         return rep
+
+    def _with_mistakes(self, review: MoveReview, before: EvidencePackage, after: EvidencePackage | None) -> MoveReview:
+        """Gắn kết quả phát hiện lỗi; lỗi khi phát hiện không làm mất nhận xét nước."""
+        if self.mistakes is None:
+            return review
+        try:
+            found = detect_mistakes(review, before, after, self.mistakes)
+        except Exception as e:
+            return dataclasses.replace(review, mistakes_error=f"Không kiểm được lỗi ({type(e).__name__}: {e}).")
+        return dataclasses.replace(review, mistakes=found)
 
     def _current(self, fen: str, rep: TurnReport) -> EvidencePackage:
         if self._explain is not None:

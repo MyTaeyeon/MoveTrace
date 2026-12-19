@@ -1,7 +1,9 @@
 # Phát hiện lỗi của người chơi bằng dữ liệu Stockfish — Phương án thiết kế
 
-Trạng thái: **[PROPOSED] — CHỜ PO DUYỆT**. Chưa có code. Không đổi CLI, `EvidencePackage`, `FeatureReport`, schema giải thích.
-Phạm vi đề xuất: tính năng theo dõi ván (D-039), bổ sung cho `movetrace/game/review.py`.
+Trạng thái: **PO đã duyệt hướng giải pháp (D-040); đã cài đặt mức tối thiểu — READY FOR QA** (chưa QA độc lập/PO nghiệm thu).
+Code: `movetrace/game/mistakes.py` (+ `review.py`, `session.py`, `report.py`); test: `tests/test_game_mistakes.py`,
+`tests/test_game_mistakes_integration.py`. Không đổi CLI, `EvidencePackage`, `FeatureReport`, schema giải thích.
+Phạm vi: chỉ tính năng theo dõi ván (D-039). Phần cài đặt thực tế và chỗ lệch thiết kế: **§11**.
 
 ## 1. Câu trả lời ngắn: Stockfish có cung cấp được dữ liệu cho các lỗi này không?
 
@@ -188,3 +190,28 @@ Ví dụ câu hiển thị:
 4. Hiển thị "quân không được bảo vệ nhưng engine không xác nhận" như dữ kiện, hay ẩn?
 5. Giới hạn chiếu hết `N ≤ 5` có phù hợp?
 6. Phạm vi: chỉ trong theo dõi ván (desktop) hay cũng đưa vào CLI (cần nhập nước người chơi + FEN)?
+
+## 11. Cài đặt thực tế (D-040) và chỗ lệch thiết kế
+
+Mức đã làm: **tối thiểu** (§7) — không chạy thêm Stockfish. E1 (MultiPV) và E2 (searchmoves) **chưa làm**, chờ PO trả lời §10 câu 3.
+
+| Mục | Thiết kế | Cài đặt | Lý do |
+|---|---|---|---|
+| Mô hình | `Fact(id, source, text_data)`, `MistakeFinding` | `Fact(id, source, data)`; `MistakeFinding(kind, status, level, squares, facts, notes)`; `detect_mistakes(review, before, after, thresholds)` trả đúng 6 finding theo thứ tự `KINDS` | Đổi tên trường cho rõ; luôn có đủ 6 loại để biết loại nào đã kiểm |
+| Gắn vào kết quả | `MoveReview.mistakes` | `MoveReview.mistakes` + `mistakes_error`; điền bởi `GameSession` (không phải `review_move`, hàm cũ giữ nguyên); `GameSession(mistakes=None)` tắt | Lỗi khi phát hiện không làm mất nhận xét nước |
+| `EngineProbe` (E1/E2) | Tham số tiêm vào | Không có | Mức tối thiểu; thêm sau nếu PO bật |
+| Điểm ổn định vật chất (§4.1) | Vị trí đầu tiên mà 2 nửa nước tiếp theo không bắt quân; PV < 4 nửa nước còn bắt quân → undetermined | Tìm nước bắt quân/phong cấp ĐẦU TIÊN trong `capture_window_plies` (4) nửa nước đầu PV; điểm ổn định = vị trí đầu tiên SAU nước đó mà `quiet_plies` (2) nửa nước tiếp theo yên tĩnh (hoặc cuối PV nếu kết thúc ván). Không có nước bắt quân trong cửa sổ: PV ≥ 4 nửa nước → vật chất không đổi; PV ngắn hơn → undetermined | Định nghĩa gốc ổn định ngay tại vị trí đầu với biến kiểu "chiếu → vua chạy → bắt xe" nên bỏ sót mất vật chất (test `test_material_loss_when_first_move_is_not_a_capture`) |
+| Tiêu chí "có giá" khi có điểm mate | §2.1, §5.2 | Có giá khi mất thế chiếu hết có lợi, hoặc chuyển sang bị chiếu hết bắt buộc; thế trước đã bị chiếu hết bắt buộc → không chấm (các lỗi cần "giá" thành `not_applicable`) | Không quy đổi mate ra cp (như `review.py`) |
+| Treo quân khi thế trước có chiếu hết | — | Vẫn kiểm (một nước có thể vừa bỏ lỡ chiếu hết vừa treo hậu, §2.4). Khi đối thủ có chiếu hết bắt buộc → `hanging_piece`/`material_loss` = not_applicable, báo ở `king_danger` | Tránh báo trùng |
+| `material_loss` | Nhãn phụ trong 5.2 | Loại riêng thứ 6 trong `KINDS` | Để trạng thái của nó rõ ràng |
+| `undefended_piece` trùng `hanging_piece` | Gộp | `undefended_piece` = not_applicable kèm ghi chú; dữ kiện 0 quân bảo vệ nằm trong `rules.exposure_after` của treo quân | — |
+| `undefended_piece` bước 1 | Quân bị tấn công, 0 bảo vệ do nước đi tạo ra hoặc vẫn để nguyên | Cả hai, phân biệt bằng `level`: `created_by_move` / `left_undefended` | — |
+| `king_attack` (5.4) | zone_attacked_squares tăng, legal_escape_squares giảm, tốt che vua rời chỗ | Chỉ dùng zone_attacked_squares (đếm ô) và tốt che vua (3 ô ngay trước vua); **không** dùng legal_escape_squares | Trước nước đi vua đến lượt, sau nước đi là giá trị giả định (đổi lượt) → hai số không cùng cơ sở |
+| `missed_capture` khi người chơi bắt quân khác | Ghi "đã bắt X thay vì Y" | `level = "other_capture"` + câu hiển thị | — |
+| Câu hiển thị | Template cố định | `report.finding_text` / `mistakes_text`; mọi ô/quân/nước/điểm lấy từ `facts`. Lỗi detected (⚠), undetermined (?), danh sách "Không phát hiện", và dữ kiện "quân bị tấn công không được bảo vệ nhưng engine không bắt" (mặc định Dev cho §10 câu 4: hiển thị như dữ kiện, ghi rõ không kết luận là lỗi). Nước trùng nước tốt nhất → không in phần kiểm tra lỗi (giữ nguyên văn bản cũ) | — |
+
+Ngưỡng/quy ước **[Mặc định Dev, chờ PO chốt]** (`MistakeThresholds`): `loss_cp` = ngưỡng `inaccuracy` của nhận xét (50 cp);
+`material_points` 2; `max_mate_moves` 5; `king_attack` bật; `king_attack_plies` 4; `quiet_plies` 2; `capture_window_plies` 4.
+
+Giới hạn thêm: khi nước tốt nhất của engine không phải nước bắt quân thì "bỏ lỡ bắt quân" không được kiểm sâu hơn (cần E1);
+quân không được bảo vệ mà engine không bắt ở nước đầu PV không được xác nhận (cần E2); kiểm thử độ chính xác trên ván thật chưa làm.

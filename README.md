@@ -178,6 +178,10 @@ movetrace-desktop --engine "C:\path\to\stockfish.exe"
 2. Mỗi khi đến lượt bạn (bot vừa đi): **nhấp mascot**. Panel hiện: các nước suy ra được (của bạn + của bot), nhận xét nước bạn vừa
    đi so với nước tốt nhất của engine (chênh lệch cp; nhãn theo ngưỡng 50/100/300 cp là quy ước [Mặc định Dev], chờ PO chốt), nước
    nên đi bây giờ. **Xem giải thích** = giải thích Phase 5 (chỉ dựa trên bằng chứng).
+   Nếu nước của bạn không trùng nước tốt nhất, panel có thêm mục **Kiểm tra lỗi**: bỏ lỡ chiếu hết, để vua nguy hiểm, treo quân,
+   mất vật chất, bỏ lỡ bắt quân, bỏ quân không được bảo vệ — mỗi kết luận nêu nước/biến/điểm của engine và dữ kiện luật cờ đã dùng;
+   không đủ dữ liệu thì ghi "Chưa xác định". Ngưỡng là quy ước [Mặc định Dev, chờ PO chốt]; không chạy thêm Stockfish
+   (`docs/technical-design-mistake-detection.md` §11).
 3. Menu ván: Phân tích lượt này · Xem giải thích · Theo dõi ván mới… · Chọn lại vùng bàn cờ… · Kết thúc ván.
 
 Các trường hợp: thế cờ không đổi; đi lại nước (takeback); không suy ra được nước (bỏ bấm vài lượt / nhận diện sai) → "đứt mạch":
@@ -207,4 +211,4 @@ pytest tests/desktop
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`) · `game/` (theo dõi ván, Python thuần: `inference.py`, `tracker.py`, `review.py`, `session.py`, `report.py`) · `desktop/` (app desktop PySide6: `app.py`, `main_window.py`, `tray.py`, `settings.py`, `backend.py`, `capture.py`, `game_controller.py`, `mascot/`) · `packaging/` (PyInstaller) · `tools/make_mascot_assets.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`) · `game/` (theo dõi ván, Python thuần: `inference.py`, `tracker.py`, `review.py`, `mistakes.py`, `session.py`, `report.py`) · `desktop/` (app desktop PySide6: `app.py`, `main_window.py`, `tray.py`, `settings.py`, `backend.py`, `capture.py`, `game_controller.py`, `mascot/`) · `packaging/` (PyInstaller) · `tools/make_mascot_assets.py`.

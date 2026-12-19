@@ -18,6 +18,7 @@ movetrace/game/            (Python thuần, không Qt — test không cần Qt/S
   inference.py   suy ra nước: lùi k nước + đi tiếp f nước khớp vị trí quân nhận diện được
   tracker.py     GameTracker: các đoạn liền mạch, nguồn gốc từng trường FEN (suy ra / giả định), MoveRecord, Observation
   review.py      MoveReview + ReviewThresholds (ngưỡng quy ước, cấu hình được)
+  mistakes.py    phát hiện lỗi của nước người chơi (D-040, docs/technical-design-mistake-detection.md)
   session.py     GameSession: ảnh -> recognize -> tracker -> review -> analyze/explain; mọi lỗi -> TurnReport
   report.py      văn bản cho panel mascot
 movetrace/desktop/         (chỉ phần này import PySide6)
@@ -60,6 +61,8 @@ nước đó (nước tốt nhất + đánh giá, thường lấy từ cache c�
 - Phân loại theo `ReviewThresholds` **[Mặc định Dev, chờ PO chốt]**: < 50 cp chênh lệch nhỏ; ≥ 50 thiếu chính xác; ≥ 100 sai
   lầm; ≥ 300 sai lầm nghiêm trọng. Văn bản luôn ghi đây là quy ước.
 - Có điểm chiếu hết ở một phía → không quy đổi, không phân loại. Nước kết thúc ván → chỉ nêu dữ kiện luật cờ (chiếu hết/hoà).
+- Phát hiện lỗi (D-040): bỏ lỡ chiếu hết, để vua nguy hiểm, treo quân, mất vật chất, bỏ lỡ bắt quân, bỏ quân không được bảo vệ —
+  suy ra từ chính hai `EvidencePackage` trên + luật cờ, không chạy thêm Stockfish. Chi tiết: `docs/technical-design-mistake-detection.md` §11.
 
 ## 6. Hành vi desktop
 - **Ván mới** (menu ván): hỏi Trắng/Đen (Hủy = không làm gì) → lớp phủ chọn vùng (kéo chuột; Esc/chuột phải = hủy; hủy mà chưa
