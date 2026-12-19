@@ -1,7 +1,7 @@
 """Overlay mascot: cửa sổ trong suốt, không viền, luôn trên cùng, không lấy focus bàn phím.
 
 * Kéo bằng chuột trái (vượt ngưỡng ``startDragDistance``); nhả chuột -> ``moved(QPoint)`` (để lưu vị trí).
-* Nhấp (không kéo) -> ``clicked``.
+* Nhấp (không kéo) -> ``clicked``. Chuột phải -> ``context_requested(QPoint toàn cục)`` (menu theo dõi ván).
 * Vị trí luôn được kẹp vào vùng làm việc (availableGeometry) của màn hình gần nhất; toạ độ là toạ độ logic của Qt
   (đã tính DPI scaling), ảnh được vẽ theo devicePixelRatio của màn hình hiện tại.
 * Hoạt ảnh idle: luân phiên khung theo ``frame_ms`` + nhún nhẹ 1–2 px; dừng khi ẩn.
@@ -40,6 +40,7 @@ def clamp_to_rect(top_left: QPoint, size: QSize, area: QRect) -> QPoint:
 class MascotOverlay(QWidget):
     clicked = Signal()
     moved = Signal(QPoint)
+    context_requested = Signal(QPoint)
 
     def __init__(self, asset: MascotAsset | None = None):
         super().__init__(None, window_flags())
@@ -152,6 +153,9 @@ class MascotOverlay(QWidget):
             self._press = ev.globalPosition().toPoint()
             self._press_win = self.pos()
             self.dragging = False
+            ev.accept()
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self.context_requested.emit(ev.globalPosition().toPoint())
             ev.accept()
         else:
             ev.ignore()

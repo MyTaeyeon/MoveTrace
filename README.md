@@ -141,7 +141,8 @@ không tải gì), `POST /api/recognize` (raw `image/*`; 202 + bắt đầu chu�
 Cửa sổ native hiển thị đúng Web UI ở trên (nhúng QtWebEngine, server nội bộ 127.0.0.1 cổng ngẫu nhiên — không cần mở trình duyệt),
 kèm khay hệ thống và mascot trên desktop. Thiết kế: `docs/desktop-design.md`.
 
-- Hệ điều hành mục tiêu: Windows 10/11 64-bit. **Chưa smoke test trên Windows thật** (mới kiểm trên Linux, Qt offscreen).
+- Hệ điều hành mục tiêu: Windows 10/11 64-bit. **Chưa smoke test đầy đủ trên Windows thật** (test tự động chạy Qt offscreen;
+  riêng luồng theo dõi ván đã chạy thử end-to-end trên Windows 11 với ảnh bàn cờ tổng hợp, chưa với chess.com).
 - Yêu cầu: Python 3.12+, PySide6 ≥ 6.8 (đã kiểm 6.12.1, gồm QtWebEngine), extra `[vision]` để nhận diện ảnh.
 
 ```bash
@@ -149,12 +150,13 @@ pip install -e ".[desktop,vision]"
 movetrace-desktop                 # hoặc: python -m movetrace.desktop
 movetrace-desktop --no-mascot     # không hiện mascot lần này (không đổi cài đặt)
 movetrace-desktop --minimized     # khởi động ẩn xuống khay
+movetrace-desktop --engine PATH   # Stockfish cho tính năng theo dõi ván (mặc định: $MOVETRACE_STOCKFISH hoặc PATH)
 movetrace-desktop --self-test 30 --self-test-report report.json   # khởi động, chờ giao diện tải, ghi báo cáo, thoát (0 = đạt)
 ```
 - **Khay hệ thống:** Hiện/Ẩn cửa sổ MoveTrace · Hiện/Ẩn mascot · Cài đặt mascot… · Thoát (thoát hẳn, dừng server nội bộ).
 - **Đóng cửa sổ:** mặc định ẩn cửa sổ, app vẫn chạy ở khay/mascot (đổi thành "Thoát MoveTrace" trong Cài đặt mascot); nếu không
   có khay và mascot đang ẩn thì đóng cửa sổ = thoát. Menu *MoveTrace → Thoát MoveTrace* (Ctrl+Q) luôn thoát.
-- **Mascot:** kéo để di chuyển (vị trí được nhớ); nhấp để mở/đóng panel (Mở MoveTrace, Ẩn mascot, Đóng + thông điệp trạng thái
+- **Mascot:** kéo để di chuyển (vị trí được nhớ); nhấp để mở/đóng panel (khi đang theo dõi ván: nhấp = chụp + phân tích, xem dưới) (Mở MoveTrace, Ẩn mascot, Đóng + thông điệp trạng thái
   lấy từ sự kiện thật: đang nhận diện, có N cảnh báo, đã tạo FEN, lỗi…). Panel **không** phải trợ lý AI.
 - **Tắt mascot:** khay → "Ẩn mascot", hoặc panel → "Ẩn mascot", hoặc Cài đặt mascot → bỏ chọn "Hiện mascot" (được lưu);
   `--no-mascot` cho một lần chạy.
@@ -163,6 +165,24 @@ movetrace-desktop --self-test 30 --self-test-report report.json   # khởi độ
 - Mascot hiện có: "Tốt MoveTrace" — tác phẩm gốc của dự án (`tools/make_mascot_assets.py`). Không dùng ảnh/runtime Shimeji
   (xem `THIRD_PARTY_NOTICES.md`).
 - Linux/container: QtWebEngine cần thư viện hệ thống (libEGL, libnss3…); chạy bằng root cần `QTWEBENGINE_DISABLE_SANDBOX=1`.
+
+### Theo dõi ván với bot chess.com qua mascot
+Thiết kế + quy tắc suy luận: `docs/game-tracking-design.md`. Cần Stockfish (`--engine PATH`, hoặc `$MOVETRACE_STOCKFISH`, hoặc PATH)
+và extra `[vision]`. Chỉ chụp màn hình khi bạn bấm; ảnh chỉ nằm trong bộ nhớ, không gửi đi đâu, không thao tác trên chess.com.
+
+```bash
+movetrace-desktop --engine "C:\path\to\stockfish.exe"
+```
+1. Chuột phải mascot (hoặc panel → "Theo dõi ván ▾") → **Theo dõi ván mới…** → chọn Trắng/Đen → kéo chuột quanh **bàn cờ 8×8**
+   (Esc: hủy). Ván được coi là bắt đầu từ thế cờ chuẩn, quân của bạn ở phía dưới.
+2. Mỗi khi đến lượt bạn (bot vừa đi): **nhấp mascot**. Panel hiện: các nước suy ra được (của bạn + của bot), nhận xét nước bạn vừa
+   đi so với nước tốt nhất của engine (chênh lệch cp; nhãn theo ngưỡng 50/100/300 cp là quy ước [Mặc định Dev], chờ PO chốt), nước
+   nên đi bây giờ. **Xem giải thích** = giải thích Phase 5 (chỉ dựa trên bằng chứng).
+3. Menu ván: Phân tích lượt này · Xem giải thích · Theo dõi ván mới… · Chọn lại vùng bàn cờ… · Kết thúc ván.
+
+Các trường hợp: thế cờ không đổi; đi lại nước (takeback); không suy ra được nước (bỏ bấm vài lượt / nhận diện sai) → "đứt mạch":
+vẫn phân tích thế hiện tại, không chấm nước đã qua, các trường FEN phải giả định được ghi rõ "GIẢ ĐỊNH"; nhiều cách suy luận cùng khớp
+→ không tự chọn. Bàn cờ nhận diện được không hợp lệ → báo lỗi, ván giữ nguyên. **Chưa kiểm trên chess.com thật.**
 
 ### Đóng gói (PyInstaller)
 ```bash
@@ -181,9 +201,10 @@ pytest -m integration     # integration test, cần Stockfish thật
 # test UI cần [vision]; nhận diện dùng backend GIẢ (không cần model/mạng). Test trình duyệt thật cần node + playwright
 # (đặt MOVETRACE_NODE_MODULES=<thư mục node_modules chứa playwright>), thiếu thì tự bỏ qua
 pytest -m model           # chạy model chessimg2pos thật (tải ~170 MB nếu chưa có cache)
+# test theo dõi ván (tests/test_game_*.py): engine/nhận diện giả, không cần Qt/Stockfish
 # test desktop (tests/desktop) cần [desktop]; thiếu PySide6 thì tự bỏ qua; chạy headless (QT_QPA_PLATFORM=offscreen tự đặt)
 pytest tests/desktop
 ```
 
 ## Cấu trúc
-`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`) · `desktop/` (app desktop PySide6: `app.py`, `main_window.py`, `tray.py`, `settings.py`, `backend.py`, `mascot/`) · `packaging/` (PyInstaller) · `tools/make_mascot_assets.py`.
+`movetrace/validator.py` (kiểm tra FEN) · `engine.py` (Stockfish/UCI) · `evidence.py` (tái dựng PV → Evidence) · `delta.py` (Position Delta Analyzer) · `features.py` + `feature_schema.py` (Position Feature Analyzer, Phase 4) · `explain_schema.py`, `explain_sources.py`, `claims.py`, `claim_validator.py`, `narrator.py` (Explanation, Phase 5) · `schema.py` (Pydantic) · `app.py` (luồng chính) · `cli.py` · `ui/` (web UI: `server.py`, `image_input.py`, `recognition.py` (adapter chessimg2pos), `fen_builder.py`, `cli.py`, `static/`) · `game/` (theo dõi ván, Python thuần: `inference.py`, `tracker.py`, `review.py`, `session.py`, `report.py`) · `desktop/` (app desktop PySide6: `app.py`, `main_window.py`, `tray.py`, `settings.py`, `backend.py`, `capture.py`, `game_controller.py`, `mascot/`) · `packaging/` (PyInstaller) · `tools/make_mascot_assets.py`.

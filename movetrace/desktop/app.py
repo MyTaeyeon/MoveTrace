@@ -8,7 +8,10 @@ Chính sách vòng đời (cũng trong docs/desktop-design.md):
     Chính sách ``exit``: thoát app (đóng cả mascot).
   * Bất kỳ thao tác ẩn nào khiến không còn cửa sổ/mascot/khay -> cửa sổ chính được hiện lại.
   * ``quit()`` -> ``shutdown()`` (idempotent): đóng panel, mascot, khay, cửa sổ, dừng server nội bộ, giải phóng khoá
-    single-instance. App không khởi chạy tiến trình con nào khác (Stockfish không được Web UI gọi).
+    single-instance. Web UI không gọi Stockfish; chỉ tính năng theo dõi ván (``game_controller``) chạy Stockfish khi
+    người dùng bấm mascot, mỗi lần phân tích một tiến trình và đóng ngay khi xong (``StockfishAdapter``).
+  * Theo dõi ván (D-039): khi đang theo dõi một ván, nhấp mascot = chụp vùng bàn cờ + phân tích; chuột phải mascot hoặc
+    nút "Ván cờ ▾" trên panel = menu ván (theo dõi ván mới, phân tích lượt này, xem giải thích, chọn lại vùng, kết thúc).
 """
 from __future__ import annotations
 
@@ -31,15 +34,16 @@ def _fix_std_streams() -> None:
 _fix_std_streams()
 
 from PySide6.QtCore import QCoreApplication, QObject, QPoint, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QIcon  # noqa: E402
+from PySide6.QtGui import QAction, QIcon  # noqa: E402
 import PySide6.QtWebEngineWidgets  # noqa: E402,F401  (phải import trước khi tạo QApplication)
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 from .backend import EmbeddedServer  # noqa: E402
+from .game_controller import GameController, build_session  # noqa: E402
 from .main_window import MainWindow  # noqa: E402
 from .mascot.assets import MascotRegistry, load_app_registry  # noqa: E402
 from .mascot.bridge import EventBridge  # noqa: E402
-from .mascot.controller import MascotController  # noqa: E402
+from .mascot.controller import IDLE_MESSAGE, MascotController  # noqa: E402
 from .mascot.events import AppEvent, Operation, Outcome  # noqa: E402
 from .mascot.overlay import MascotOverlay  # noqa: E402
 from .mascot.panel import MascotPanel  # noqa: E402
@@ -60,7 +64,8 @@ def app_icon() -> QIcon:
 class DesktopApp(QObject):
     def __init__(self, qapp: QApplication, settings: DesktopSettings, *, registry: MascotRegistry | None = None,
                  model=None, tray_available: bool | None = None, mascot_override: bool | None = None,
-                 load_page: bool = True, quit_fn=None):
+                 load_page: bool = True, quit_fn=None, engine_path: str | None = None, game_session=None,
+                 game_options: dict | None = None):
         super().__init__()
         self.qapp = qapp
         self._quit_fn = quit_fn or qapp.quit
@@ -86,7 +91,8 @@ class DesktopApp(QObject):
 
         asset = self.registry.get(self.cfg.mascot_id)
         self.overlay = MascotOverlay(asset)
-        self.overlay.clicked.connect(self.toggle_panel)
+        self.overlay.clicked.connect(self.on_mascot_clicked)
+        self.overlay.context_requested.connect(lambda pos: self.game_menu.popup(pos))
         self.overlay.moved.connect(self._on_mascot_moved)
         self.panel = MascotPanel()
         self.panel.open_main_requested.connect(self._panel_open_main)
@@ -94,6 +100,7 @@ class DesktopApp(QObject):
         self.panel.close_requested.connect(self.close_panel)
         self.controller.subscribe(self._on_state)
         self._on_state(self.controller.state, self.controller.message)
+        self._init_game(engine_path, game_session, game_options or {})
 
         self.tray = Tray(app_icon(), tray_available, self)
         self.tray.toggle_window.connect(self.toggle_main)
@@ -108,6 +115,72 @@ class DesktopApp(QObject):
         qapp.aboutToQuit.connect(self.shutdown)
         if load_page:
             self.window.load()
+
+    # ---- theo dõi ván (D-039) ----
+    def _init_game(self, engine_path, session, options: dict) -> None:
+        if session is None:
+            session = build_session(self.server.server.model, engine_path, self.bridge.publish)
+        self.game = GameController(session, self.bridge.publish, self._game_windows, parent=self, **options)
+        m = self.game_menu = QMenu()
+        self.act_game_new = QAction("Theo dõi ván mới…", m)
+        self.act_game_capture = QAction("Phân tích lượt này", m)
+        self.act_game_explain = QAction("Xem giải thích", m)
+        self.act_game_region = QAction("Chọn lại vùng bàn cờ…", m)
+        self.act_game_end = QAction("Kết thúc ván", m)
+        self.act_game_new.triggered.connect(self.game.new_game)
+        self.act_game_capture.triggered.connect(self.game_capture)
+        self.act_game_explain.triggered.connect(self.show_game_explanation)
+        self.act_game_region.triggered.connect(self.game.reselect_region)
+        self.act_game_end.triggered.connect(self.game.end_game)
+        for a in (self.act_game_capture, self.act_game_explain, None, self.act_game_new, self.act_game_region,
+                  self.act_game_end):
+            m.addSeparator() if a is None else m.addAction(a)
+        self.panel.set_game_menu(m)
+        self.panel.capture_requested.connect(self.game_capture)
+        self.game.report_ready.connect(self._on_game_report)
+        self.game.changed.connect(self._on_game_changed)
+        self._on_game_changed()
+
+    def _game_windows(self):
+        return [(self.overlay, False), (self.panel, False), (self.window, True)]
+
+    def _on_game_changed(self) -> None:
+        g = self.game
+        active, busy = g.active, g.busy or g.selecting
+        self.act_game_capture.setEnabled(active and not busy)
+        self.act_game_explain.setEnabled(g.last_report is not None)
+        self.act_game_region.setEnabled(active and not busy)
+        self.act_game_end.setEnabled(active and not g.busy)
+        self.act_game_new.setEnabled(not busy)
+        self.panel.set_game_state(active, g.busy)
+        if g.last_report is None:
+            self.panel.set_game_texts(None, None)
+        self.controller.set_idle_message(
+            "Đang theo dõi ván. Bấm mascot vào lượt của bạn (sau khi bot đi)." if active else IDLE_MESSAGE)
+
+    def _on_game_report(self, _rep) -> None:
+        self.panel.set_game_texts(self.game.summary(), self.game.explanation())
+        if self.overlay.isVisible() and not self.panel.isVisible():
+            self.open_panel()
+        elif self.panel.isVisible():
+            self.panel.place_near(self.overlay.frameGeometry())
+
+    def on_mascot_clicked(self) -> None:
+        if self.game.active:
+            self.game_capture()
+        else:
+            self.toggle_panel()
+
+    def game_capture(self) -> None:
+        if not self.game.capture() and self.overlay.isVisible() and not self.panel.isVisible():
+            self.open_panel()  # không chụp được (đang bận/chưa có ván): cho người dùng thấy lý do
+
+    def show_game_explanation(self) -> None:
+        if self.game.last_report is None:
+            return
+        if self.overlay.isVisible() and not self.panel.isVisible():
+            self.open_panel()
+        self.panel.explain_btn.setChecked(True)
 
     # ---- hẹn giờ cho controller (thread GUI) ----
     def _schedule(self, ms: int, cb) -> None:
@@ -231,6 +304,8 @@ class DesktopApp(QObject):
             return
         self._closed = True
         self.quitting = True
+        self.game.shutdown()
+        self.game_menu.close()
         self.panel.close()
         self.overlay.close()
         self.tray.dispose()
@@ -246,6 +321,7 @@ def _parse(argv):
     p.add_argument("--minimized", action="store_true", help="khởi động ẩn xuống khay hệ thống (nếu có khay)")
     p.add_argument("--settings-file", help="dùng file INI thay cho cài đặt người dùng (portable/kiểm thử)")
     p.add_argument("--allow-multiple", action="store_true", help="bỏ qua kiểm tra một instance")
+    p.add_argument("--engine", help="đường dẫn Stockfish cho tính năng theo dõi ván (mặc định: $MOVETRACE_STOCKFISH hoặc PATH)")
     p.add_argument("--self-test", type=float, metavar="GIÂY",
                    help="khởi động, chờ giao diện tải xong, in báo cáo JSON rồi thoát (mã 0 = đạt)")
     p.add_argument("--self-test-report", help="ghi báo cáo self-test vào file này (bản đóng gói không có console)")
@@ -313,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = DesktopSettings.from_file(args.settings_file) if args.settings_file else DesktopSettings()
     try:
-        desk = DesktopApp(qapp, settings, mascot_override=False if args.no_mascot else None)
+        desk = DesktopApp(qapp, settings, mascot_override=False if args.no_mascot else None, engine_path=args.engine)
     except OSError as e:
         print(f"Không khởi động được server giao diện nội bộ: {e}", file=sys.stderr)
         return 1

@@ -48,6 +48,7 @@ class MascotController:
         self.durations = {MascotState.SUCCESS: success_ms, MascotState.WARNING: warning_ms,
                           MascotState.ERROR: error_ms, MascotState.PROCESSING: processing_timeout_ms}
         self.state = MascotState.IDLE
+        self.idle_message = IDLE_MESSAGE  # thông điệp khi rảnh (app đổi khi đang theo dõi ván)
         self.message = IDLE_MESSAGE
         self.last_event: AppEvent | None = None
         self.generation = 0
@@ -73,7 +74,7 @@ class MascotController:
         if self.panel_open:
             self._set(MascotState.LISTENING, LISTENING_MESSAGE)
         else:
-            self._set(MascotState.IDLE, IDLE_MESSAGE)
+            self._set(MascotState.IDLE, self.idle_message)
 
     # ---- đầu vào ----
     def handle(self, event: AppEvent) -> None:
@@ -85,6 +86,11 @@ class MascotController:
         self.last_event = event
         self._set(state, event.message)
 
+    def set_idle_message(self, message: str) -> None:
+        self.idle_message = message
+        if self.state is MascotState.IDLE:
+            self._set(MascotState.IDLE, message)
+
     def panel_opened(self) -> None:
         self.panel_open = True
         if self.state is MascotState.IDLE:
@@ -93,4 +99,4 @@ class MascotController:
     def panel_closed(self) -> None:
         self.panel_open = False
         if self.state is MascotState.LISTENING:
-            self._set(MascotState.IDLE, IDLE_MESSAGE)
+            self._set(MascotState.IDLE, self.idle_message)

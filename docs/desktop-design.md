@@ -17,13 +17,15 @@ movetrace-desktop (gui-script) ─► movetrace/desktop/app.py  DesktopApp (vòn
    ├─ settings.py       DesktopSettings: QSettings (Windows: HKCU\Software\MoveTrace\MoveTrace Desktop)
    ├─ settings_dialog.py  hộp thoại cài đặt mascot
    ├─ single_instance.py  QLocalServer: instance thứ hai gửi "show" cho instance đầu rồi thoát
+   ├─ capture.py        chọn vùng bàn cờ (lớp phủ mọi màn hình) + chụp vùng (QScreen.grabWindow) — D-039
+   ├─ game_controller.py  theo dõi ván qua mascot (Qt glue cho movetrace/game, thread nền) — D-039
    └─ mascot/
         events.py      AppEvent(operation, outcome, message, data) + from_server_event (Python thuần)
         controller.py  MascotController: máy trạng thái tất định (Python thuần, hẹn giờ tiêm vào)
         bridge.py      EventBridge (Qt): nhận sự kiện từ mọi thread → thread GUI → controller
         assets.py      registry + manifest asset (Python thuần)
         overlay.py     MascotOverlay: cửa sổ trong suốt, không viền, luôn trên cùng, không lấy focus
-        panel.py       MascotPanel: thông điệp trạng thái + nút cố định (không phải trợ lý AI)
+        panel.py       MascotPanel: thông điệp trạng thái + nút cố định + vùng kết quả theo dõi ván (không phải trợ lý AI)
         assets/        manifest.json + movetrace_pawn/*.png (asset gốc của dự án)
 ```
 Chỉ `movetrace/desktop/` import PySide6. Lõi (`validator`, `engine`, `evidence`, `delta`, `features`, explanation) không đổi.
@@ -43,7 +45,8 @@ nào khác, không đổi schema.
   thông báo ở khay; nếu không còn gì hiển thị → thoát (không để tiến trình chạy ngầm vô hình).
 - Mọi thao tác ẩn khiến không còn cửa sổ/mascot/khay → hiện lại cửa sổ chính.
 - `shutdown()` (idempotent, cũng gắn `aboutToQuit`): đóng panel, mascot, khay, cửa sổ (huỷ page trước profile), dừng server
-  nội bộ (port đóng). App không sinh tiến trình con (Web UI không gọi Stockfish).
+  nội bộ (port đóng). Web UI không gọi Stockfish; chỉ tính năng theo dõi ván (D-039, `docs/game-tracking-design.md`) chạy
+  Stockfish khi người dùng bấm mascot (mỗi lần phân tích một tiến trình, đóng ngay khi xong).
 - Khay không có (`QSystemTrayIcon.isSystemTrayAvailable() == False`): app vẫn chạy; chính sách trên tự xử lý.
 - Một instance: lần chạy thứ hai hiện cửa sổ của instance đang chạy rồi thoát (`--allow-multiple` để bỏ qua).
 
@@ -66,11 +69,17 @@ Trạng thái: `idle`, `listening`, `processing`, `success`, `warning`, `error`.
 | Mở panel | — | listening (nếu đang idle) |
 | Đóng panel | — | idle (nếu đang listening) |
 
+Theo dõi ván (D-039): bắt đầu chụp/nhận diện/phân tích → analysis/started (processing); kết quả `ok` → analysis/succeeded;
+đứt mạch, mơ hồ, có trường FEN giả định, cảnh báo nhận diện, chưa đến lượt → analysis/warning; lỗi chụp/nhận diện/thế cờ không
+hợp lệ/Stockfish → analysis/failed; model đang chuẩn bị → model/started. Khi đang theo dõi ván, thông điệp idle đổi thành lời nhắc
+bấm mascot; kết quả lượt gần nhất nằm trong vùng riêng của panel (không mất khi trạng thái tạm hết hạn).
+
 Bỏ qua: `/api/check` (chẩn đoán nền sau mỗi lần sửa), `/api/image` 200, `/api/config`, các trạng thái model khác, 403
 `forbidden_origin` (không phải thao tác của app). `processing` tự về idle sau 10 phút nếu không có kết quả (an toàn).
 Warning/error **không bao giờ** thành success; hẹn giờ cũ bị vô hiệu khi trạng thái đổi. Khi panel đang mở, trạng thái tạm hết
 hạn chuyển về `listening`. Thông điệp chỉ mô tả việc đã xảy ra + số đếm lấy nguyên từ phản hồi (số cảnh báo/vấn đề); không nhận xét
-nước đi/thế cờ. `Operation.ANALYSIS` có trong interface nhưng **chưa có nơi phát**: Web UI hiện không chạy phân tích/giải thích.
+nước đi/thế cờ. `Operation.ANALYSIS` do tính năng theo dõi ván phát (Web UI vẫn không chạy phân tích/giải thích); nội dung nhận
+xét nước nằm trong vùng kết quả ván của panel, dựng từ dữ liệu đã kiểm chứng (`movetrace/game/report.py`).
 
 ## 5. Asset mascot
 - Registry đọc `assets/manifest.json` (id, display_name, directory, display_size, frame_ms, states, attribution, license, source,
@@ -105,7 +114,7 @@ không đóng gói Stockfish. Đã build + chạy self-test bản đóng gói tr
 
 ## 9. Giới hạn đã biết
 - Chưa smoke test trên Windows 10/11 thật; chưa build Windows. Không khẳng định tương thích Windows.
-- Web UI không chạy phân tích/giải thích → mascot chưa có sự kiện "analysis"; thêm phân tích vào giao diện cần PO duyệt.
+- Web UI không chạy phân tích/giải thích; sự kiện "analysis" chỉ đến từ tính năng theo dõi ván (D-039).
 - Kéo/thả, khay, DPI thực tế, nhiều màn hình chỉ được kiểm ở mức logic/offscreen.
 - Kích thước bản đóng gói lớn (QtWebEngine). Model nhận diện vẫn cần mạng ở lần đầu.
 - Hook `observer` gọi đồng bộ trên thread request (chỉ phát tín hiệu Qt, không chặn).
