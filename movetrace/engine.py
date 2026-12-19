@@ -21,6 +21,19 @@ from .errors import (
 ENV_PATH = "MOVETRACE_STOCKFISH"
 # Thư mục Debian/Ubuntu đặt gói apt `stockfish` (không nằm trong PATH mặc định).
 _FALLBACK_DIRS = ("/usr/games",)
+# Bản Stockfish cài cục bộ trong repo (tools/stockfish/**, git bỏ qua).
+_LOCAL_TOOLS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "stockfish")
+
+
+def _find_local_stockfish() -> str | None:
+    if not os.path.isdir(_LOCAL_TOOLS_DIR):
+        return None
+    for root, _dirs, files in os.walk(_LOCAL_TOOLS_DIR):
+        for name in sorted(files):
+            low = name.lower()
+            if low.startswith("stockfish") and (low.endswith(".exe") or low == "stockfish"):
+                return os.path.join(root, name)
+    return None
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,9 @@ def resolve_stockfish_path(path: str | None = None) -> str:
         p = os.path.join(d, "stockfish")
         if os.path.isfile(p) and os.access(p, os.X_OK):
             return p
+    local = _find_local_stockfish()
+    if local:
+        return local
     raise EngineNotFoundError(
         f"Không tìm thấy Stockfish. Cài Stockfish rồi đặt biến môi trường {ENV_PATH}=/đường/dẫn/stockfish "
         "hoặc thêm vào PATH (xem README)."

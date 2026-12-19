@@ -11,7 +11,16 @@ from .engine import EngineConfig
 from .errors import MoveTraceError
 
 
+def _use_utf8_streams() -> None:
+    """Console Windows mặc định cp1252 không in được tiếng Việt; chỉ đổi mã hóa, không đổi nội dung."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8_streams()
     p = argparse.ArgumentParser(prog="movetrace", description="Phân tích một thế cờ (FEN) bằng Stockfish.")
     p.add_argument("fen", help="Chuỗi FEN (đặt trong dấu ngoặc kép)")
     p.add_argument("--json", action="store_true", help="In Evidence Package dạng JSON")
